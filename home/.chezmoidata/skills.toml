@@ -23,7 +23,7 @@ commit = "5a37a6329fbad3666c3207392a6a7c0110e92efb"
 [skills.find-skills]
 repo = "vercel-labs/skills"
 path = "skills/find-skills"
-commit = "57217cf86ba38148a57af9e90d14a4c049558330"
+commit = "e7fd0e9e52f029fe87729d8185cb8caf7049f678"
 
 [skills.gh-stack]
 repo = "github/gh-stack"
@@ -33,14 +33,14 @@ commit = "80b6d6e910cc1b7eaa26b961d7721ade21084fed"
 [skills.rust-skills]
 repo = "leonardomso/rust-skills"
 path = ""
-commit = "fd2a861ab0406a4ac536a55274d14ea6fd1ca9c9"
+commit = "0e94a9e517cb2539bfd30694f5d785f610c27374"
 # どちらも SKILL.md へのシンボリックリンク
 exclude = ["AGENTS.md", "CLAUDE.md"]
 
 [skills.translate-book]
 repo = "deusyu/translate-book"
 path = ""
-commit = "1c531b49c688a7e8e601b176ce489790bcd10284"
+commit = "fa0c40f995ed29ff6672172dcb33b0ffc2858f2d"
 
 [skills.vercel-cli-with-tokens]
 repo = "vercel-labs/agent-skills"
@@ -85,4 +85,4 @@ commit = "5a37a6329fbad3666c3207392a6a7c0110e92efb"
 [skills.yomiyasu]
 repo = "nanaism/yomiyasu"
 path = "skills/yomiyasu"
-commit = "c49d5f1bee91258e33e1febc3569c6c87be7669e"
+commit = "3979c750b5e1fe9892bd47bb354f0fb51d534ff2"

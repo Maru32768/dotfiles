@@ -21,7 +21,7 @@
       "source": {
         "source": "github",
         "repo": "michael-denyer/pstack-claude",
-        "ref": "97d2ba2790822939ee43db0d7856219ea96c450d"
+        "ref": "8ac3143faf3da52a79b79c1193735f2008d3f36e"
       },
       "autoUpdate": true
     },
@@ -29,7 +29,7 @@
       "source": {
         "source": "github",
         "repo": "mattpocock/skills",
-        "ref": "abeeaf95660ba9e8b7c753eb38f441ca707a8823"
+        "ref": "bbadaa631c37af594e5a05c9cefacd9956136b18"
       },
       "autoUpdate": true
     },
