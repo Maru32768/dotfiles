@@ -1,6 +1,6 @@
 ---
 name: review-loop
-description: 実装済みの差分を片づけてから、correctnessとテスト品質の2トラックで並列レビューする。指摘は親が再現してから直し、修正の差分を確かめ、収束したらFableとCodexに1回ずつ読ませ、最後に検証の記録が最終のツリーのものかを確かめる。深さは変更のリスク(軽、通常、高)で変える。「レビューループを回して」「収束するまでレビュー」「review loop」「実装できたのでレビューして直して」で使用。単発レビューはcode-review。
+description: 実装済みの差分を片づけてから、correctnessとテスト品質の2トラックで並列レビューする。指摘は親が再現してから直し、修正の差分を確かめ、収束したらFable、Codex、Antigravityに1回ずつ読ませ、最後に検証の記録が最終のツリーのものかを確かめる。深さは変更のリスク(軽、通常、高)で変える。「レビューループを回して」「収束するまでレビュー」「review loop」「実装できたのでレビューして直して」で使用。単発レビューはcode-review。
 ---
 
 # レビューループ
@@ -9,7 +9,7 @@ description: 実装済みの差分を片づけてから、correctnessとテス�
 
 優先順位は、重要な欠陥の検出、誤検知による有害な修正の回避、費用の順。指摘が0件でも、正しさの証明ではない。何を見て、何を実行で確かめ、何を未検証で残したかを分けて報告する。
 
-モデル: ラウンドのレビュアーと1のサブエージェントはOpus(Agentツールに`model: "opus"`)。呼んだスキルがサブエージェントのモデルを決めていれば(imos-humanizerのSonnetなど)、そちらに従う。別レビューはFable(`model: "fable"`)とCodex(`gpt-6-astra`)。effortは指定しない。
+モデル: ラウンドのレビュアーと1のサブエージェントはOpus(Agentツールに`model: "opus"`)。呼んだスキルがサブエージェントのモデルを決めていれば(imos-humanizerのSonnetなど)、そちらに従う。別レビューはFable(`model: "fable"`)、Codex(`gpt-6-astra`)、Antigravity(`gemini-4-carbon-high`)。effortは指定しない。
 
 ## 流れと停止条件
 
@@ -21,7 +21,7 @@ description: 実装済みの差分を片づけてから、correctnessとテス�
 | 再現して修正する(3) | する | する | する |
 | R2(4) | 飛ばす | 修正の差分を見る | 全体を見る |
 | R3(4) | 飛ばす | R2で必ず直すものが出たときだけ | 同じ |
-| FableとCodex(5) | 飛ばす | する | する |
+| Fable、Codex、Antigravity(5) | 飛ばす | する | する |
 | 最終ゲート(6) | する | する | する |
 
 - 「必ず直すもの」は3で決める。
@@ -106,12 +106,13 @@ description: 実装済みの差分を片づけてから、correctnessとテス�
 - R2とR3のレビュアーへの指示に、新しい種類の欠陥が見つかったとき、影響先が広いとき、前のレビューの前提が崩れたときは、範囲を`<base>...HEAD`の全体に広げる、と書く。レビュアーはその回の中で広げ、親は広げるために回を足さない。
 - R3でも必ず直すものが出たら、直さずに止める。同じ種類の欠陥が続いているのか、別の層へ波及しているのかを指摘の中身で見分け、設計の前提、範囲、欠陥の種類を利用者に戻す。
 
-## 5. 収束したらFableとCodexに1回ずつ読ませる
+## 5. 収束したらFable、Codex、Antigravityに1回ずつ読ませる
 
 軽では飛ばす。Opusのラウンドが終わった後に、別のモデルに1回ずつ読ませる。同じメッセージで同時に起こす。
 
 - Fable: Agentツールに`model: "fable"`を渡し、`<base>...HEAD`の全体を読ませる。2のレビュアーと同じく`isolation: "worktree"`で起こし、修正は適用させない
 - Codex: Bashで、バックグラウンドで実行する。数分かかる
+- Antigravity: Bashで、バックグラウンドで実行する。小さい差分でも20分ほどかかる(2026-12-01に17分)
 
 ```bash
 git status --short            # 未コミットの変更があれば先にコミットする
@@ -120,10 +121,23 @@ codex review --base <base> -c model=gpt-6-astra -c review_model=gpt-6-astra -c m
 
 Codexはレビューのモデルを`review_model`から先に決めるので、設定ファイルに`review_model`があると、`model`だけでは別のモデルが読む。
 
-- Fableに渡すのは、差分と変更の意図だけにする。台帳やここまでの結論は渡さない。Codexにもプロンプトを足さない。同じ前提に引きずられると、別のモデルに読ませる意味がなくなる
+```bash
+w="$(mktemp -d)/agy"
+git worktree add --detach "$w" HEAD
+{ printf '%s\n\n' '<変更の意図>'; git diff <base>...HEAD; } > "$w/review-request.md"
+(cd "$w" && agy --model gemini-4-carbon-high --mode plan -p "Read review-request.md in the workspace root. It holds the intent of a code change and its diff. Review the change for correctness bugs and report each with file:line, the failure scenario, and severity (Must/Should/Could). If there are none, say so. Do not run commands, do not search the web, and do not modify files; you may read files in the workspace for context.")
+git worktree remove --force "$w"
+```
+
+- `-p`は直後の語をプロンプトとして取るので、ほかのフラグより後ろに置く
+- 差分をファイルで渡すのは、対話のない実行ではコマンドの許可を求められずに`git diff`が拒否されるため。`agy`は標準入力からプロンプトを読まず、Windowsではコマンドラインの長さにも上限がある
+- Web検索を禁じないと、差分と関係の薄い検索を続ける(2026-12-01に、15分たっても答えを出さなかった)
+- 使い捨てのworktreeで動かすのは、`review-request.md`を作業ツリーに残さないため
+
+- FableとAntigravityに渡すのは、差分と変更の意図だけにする。台帳やここまでの結論は渡さない。Codexにもプロンプトを足さない。同じ前提に引きずられると、別のモデルに読ませる意味がなくなる
 - 指摘は3と同じに扱う
-- 直したら、その修正の差分と影響先を、Opusの2トラックで1回だけ確かめる。FableとCodexはもう呼ばない。その確認で必ず直すものが出たら、直して、同じ再現の手順で確かめ、報告に書く。レビューの回はもう足さない
-- `codex`が無いとき、ログインしていないときは、Codexだけ飛ばし、最終報告に理由を書く
+- 直したら、その修正の差分と影響先を、Opusの2トラックで1回だけ確かめる。Fable、Codex、Antigravityはもう呼ばない。その確認で必ず直すものが出たら、直して、同じ再現の手順で確かめ、報告に書く。レビューの回はもう足さない
+- `codex`や`agy`が無いとき、ログインしていないときは、そのレビューだけ飛ばし、最終報告に理由を書く
 
 ## 6. 最終ゲート
 
@@ -139,7 +153,7 @@ Codexはレビューのモデルを`review_model`から先に決めるので、�
 - mutationで選んだ範囲、結果、省いた範囲。不変条件のうち、検証したものと未検証のもの
 - 自分の修正が入れた退行(隠さずに書く)
 - 見送った項目と理由。台帳の「申し送り」は独立した項にする
-- FableとCodexの指摘の件数と扱い。Codexを飛ばしたなら理由
+- Fable、Codex、Antigravityの指摘の件数と扱い。飛ばしたものがあれば理由
 - 通せなかった検証コマンドと、未検証のまま残っているもの
 - R3で止めたなら、残った指摘と、収束しない理由
 - prose-polishの報告
