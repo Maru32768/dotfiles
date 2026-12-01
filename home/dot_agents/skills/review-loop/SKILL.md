@@ -125,7 +125,11 @@ Codexはレビューのモデルを`review_model`から先に決めるので、�
 w="$(mktemp -d)"
 trap 'git worktree remove --force "$w"' EXIT
 git worktree add --detach "$w" HEAD
-{ printf '%s\n\n' '<変更の意図>'; git diff <base>...HEAD; } > "$w/review-request.md"
+cat > "$w/review-request.md" <<'EOF'
+<変更の意図>
+
+EOF
+git diff <base>...HEAD >> "$w/review-request.md"
 (cd "$w" && timeout 1800 agy --model gemini-4-carbon-high --mode plan -p "Read review-request.md in the workspace root. It holds the intent of a code change and its diff. Review the change for correctness bugs and report each with file:line, the failure scenario, and severity (Must/Should/Could). If there are none, say so. Do not run commands, do not search the web, and do not modify files; you may read files in the workspace for context.")
 ```
 
