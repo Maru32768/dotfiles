@@ -122,20 +122,19 @@ codex review --base <base> -c model=gpt-6-astra -c review_model=gpt-6-astra -c m
 Codexはレビューのモデルを`review_model`から先に決めるので、設定ファイルに`review_model`があると、`model`だけでは別のモデルが読む。
 
 ```bash
-set -e
 w="$(mktemp -d)"
-trap 'git worktree remove --force "$w"' EXIT
-git worktree add --detach "$w" HEAD
+trap 'git worktree remove --force "$w" 2>/dev/null || rm -rf "$w"' EXIT
+git worktree add --detach "$w" HEAD || exit 1
 cat > "$w/review-request.md" <<'EOF'
 <変更の意図>
 
 EOF
-git diff <base>...HEAD >> "$w/review-request.md"
+git diff <base>...HEAD >> "$w/review-request.md" || exit 1
 (cd "$w" && agy --model gemini-4-carbon-high --mode plan --print-timeout 30m -p "Read review-request.md in the workspace root. It holds the intent of a code change and its diff. Review the change for correctness bugs and report each with file:line, the failure scenario, and severity (Must/Should/Could). If there are none, say so. Do not run commands, do not search the web, and do not modify files; you may read files in the workspace for context. Do not create a plan or other artifacts and do not wait for approval; put all findings in your reply.")
 ```
 
 - 30分で返らなければ、`--print-timeout`が止め、終了コード3で終わる。macには`timeout`のコマンドが無いので、`agy`の上限を使う。Bashのタスクを止めたときに`trap`が動かなかったら、`git worktree list`で残ったworktreeを消す
-- `set -e`は、`git diff`が失敗したまま空の差分を読ませて、指摘0件と数えないため
+- `|| exit 1`は、`git diff`が失敗したまま空の差分を読ませて、指摘0件と数えないため。Claude CodeのBashツールはコマンドを`&&`の左側の`eval`で包むので、`set -e`は効かない
 
 - `-p`は直後の語をプロンプトとして取るので、ほかのフラグより後ろに置く
 - 差分をファイルで渡すのは、対話のない実行ではコマンドの許可を求められずに`git diff`が拒否されるため。`agy`は標準入力からプロンプトを読まず、Windowsではコマンドラインの長さにも上限がある
