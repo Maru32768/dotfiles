@@ -44,7 +44,7 @@ mise 本体は `MISE_VERSION` と `$MiseVersion` を書き換える。ずれて�
 |---|---|
 | `rust`, `goimports` | rustup と `go install` で入るので、バージョンの固定だけでチェックサムはない |
 | Claude Code (`main`) | 公式のインストーラーで入れて、自動更新に任せている。`agent` はバージョンを固定する (`docs/agent.md`) |
-| Antigravity CLI(`agy`) | miseで入れるが、起動したときに自分で新しい版を確かめて上げる。miseの固定が効くのは入れたときの版だけ |
+| Antigravity CLI(`agy`) | miseで入れるが、バックグラウンドで自分を新しい版に上げる。miseの固定が効くのは入れたときの版だけ |
 | Vim プラグイン | vim-plug が最新を取得する。`linux.vimrc` が変わると、足りないものを導入し直す |
 | `plamo-server.service`のllama.cpp | 版は固定するが、`mise.lock`に載らないのでチェックサムはない |
 | エージェントのスキル | コミットで固定するが、チェックサムはない (`docs/skills.md`) |
