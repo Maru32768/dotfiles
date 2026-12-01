@@ -122,12 +122,14 @@ codex review --base <base> -c model=gpt-6-astra -c review_model=gpt-6-astra -c m
 Codexはレビューのモデルを`review_model`から先に決めるので、設定ファイルに`review_model`があると、`model`だけでは別のモデルが読む。
 
 ```bash
-w="$(mktemp -d)/agy"
+w="$(mktemp -d)"
+trap 'git worktree remove --force "$w"' EXIT
 git worktree add --detach "$w" HEAD
 { printf '%s\n\n' '<変更の意図>'; git diff <base>...HEAD; } > "$w/review-request.md"
-(cd "$w" && agy --model gemini-4-carbon-high --mode plan -p "Read review-request.md in the workspace root. It holds the intent of a code change and its diff. Review the change for correctness bugs and report each with file:line, the failure scenario, and severity (Must/Should/Could). If there are none, say so. Do not run commands, do not search the web, and do not modify files; you may read files in the workspace for context.")
-git worktree remove --force "$w"
+(cd "$w" && timeout 1800 agy --model gemini-4-carbon-high --mode plan -p "Read review-request.md in the workspace root. It holds the intent of a code change and its diff. Review the change for correctness bugs and report each with file:line, the failure scenario, and severity (Must/Should/Could). If there are none, say so. Do not run commands, do not search the web, and do not modify files; you may read files in the workspace for context.")
 ```
+
+- 30分で返らなければ`timeout`が止める。Bashのタスクを止めたときに`trap`が動かなかったら、`git worktree list`で残ったworktreeを消す
 
 - `-p`は直後の語をプロンプトとして取るので、ほかのフラグより後ろに置く
 - 差分をファイルで渡すのは、対話のない実行ではコマンドの許可を求められずに`git diff`が拒否されるため。`agy`は標準入力からプロンプトを読まず、Windowsではコマンドラインの長さにも上限がある
