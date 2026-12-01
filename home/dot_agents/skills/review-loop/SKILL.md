@@ -112,7 +112,7 @@ description: 実装済みの差分を片づけてから、correctnessとテス�
 
 - Fable: Agentツールに`model: "fable"`を渡し、`<base>...HEAD`の全体を読ませる。2のレビュアーと同じく`isolation: "worktree"`で起こし、修正は適用させない
 - Codex: Bashで、バックグラウンドで実行する。数分かかる
-- Antigravity: Bashで、バックグラウンドで実行する。小さい差分でも20分ほどかかる(2026-12-01に17分)
+- Antigravity: Bashで、バックグラウンドで実行する。小さい差分でも10分から20分かかる(2026-12-01に11分と17分)
 
 ```bash
 git status --short            # 未コミットの変更があれば先にコミットする
@@ -122,6 +122,7 @@ codex review --base <base> -c model=gpt-6-astra -c review_model=gpt-6-astra -c m
 Codexはレビューのモデルを`review_model`から先に決めるので、設定ファイルに`review_model`があると、`model`だけでは別のモデルが読む。
 
 ```bash
+set -e
 w="$(mktemp -d)"
 trap 'git worktree remove --force "$w"' EXIT
 git worktree add --detach "$w" HEAD
@@ -130,10 +131,11 @@ cat > "$w/review-request.md" <<'EOF'
 
 EOF
 git diff <base>...HEAD >> "$w/review-request.md"
-(cd "$w" && timeout 1800 agy --model gemini-4-carbon-high --mode plan -p "Read review-request.md in the workspace root. It holds the intent of a code change and its diff. Review the change for correctness bugs and report each with file:line, the failure scenario, and severity (Must/Should/Could). If there are none, say so. Do not run commands, do not search the web, and do not modify files; you may read files in the workspace for context.")
+(cd "$w" && agy --model gemini-4-carbon-high --mode plan --print-timeout 30m -p "Read review-request.md in the workspace root. It holds the intent of a code change and its diff. Review the change for correctness bugs and report each with file:line, the failure scenario, and severity (Must/Should/Could). If there are none, say so. Do not run commands, do not search the web, and do not modify files; you may read files in the workspace for context. Do not create a plan or other artifacts and do not wait for approval; put all findings in your reply.")
 ```
 
-- 30分で返らなければ`timeout`が止める。Bashのタスクを止めたときに`trap`が動かなかったら、`git worktree list`で残ったworktreeを消す
+- 30分で返らなければ、`--print-timeout`が止め、終了コード3で終わる。macには`timeout`のコマンドが無いので、`agy`の上限を使う。Bashのタスクを止めたときに`trap`が動かなかったら、`git worktree list`で残ったworktreeを消す
+- `set -e`は、`git diff`が失敗したまま空の差分を読ませて、指摘0件と数えないため
 
 - `-p`は直後の語をプロンプトとして取るので、ほかのフラグより後ろに置く
 - 差分をファイルで渡すのは、対話のない実行ではコマンドの許可を求められずに`git diff`が拒否されるため。`agy`は標準入力からプロンプトを読まず、Windowsではコマンドラインの長さにも上限がある
