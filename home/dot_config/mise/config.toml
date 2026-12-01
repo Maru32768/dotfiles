@@ -26,6 +26,7 @@ aws-cli = { version = "2", os = ["linux", "macos"] }
 "aqua:1password/cli" = { version = "2.42.0", os = ["linux", "windows"] }
 # Windows は Codex のアプリが入れる。Linux は review-loop の codex review に使う (docs/codex.md)
 codex = { version = "latest", os = ["linux"] }
+agy = "latest"
 gh = "latest"
 ghq = "latest"
 ripgrep = "latest"
