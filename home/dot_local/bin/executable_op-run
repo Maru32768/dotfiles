@@ -55,7 +55,8 @@ store_token() {
   valid_token "$token" || die "トークンの形式が違う (2 回貼り付けたり、ほかのキーが混ざったりしていないか確かめる)"
   dir="$(dirname "$token_file")"
   mkdir -p "$dir"
-  chmod 700 "$dir"
+  # vault専用のトークンだけを置くときも、置き場の全体を本人だけが読めるようにする
+  chmod 700 "$(dirname "$token_dir")" "$dir"
   printf '%s' "$token" | gpg --quiet --yes --encrypt --recipient "$recipient" --output "$token_file.tmp"
   mv "$token_file.tmp" "$token_file"
   printf '保存しました: %s\n' "$token_file" >&2

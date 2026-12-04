@@ -199,6 +199,7 @@ rm -rf "$work/created"
 check "--create-tokenは、サービスアカウントを作れなくてもサインアウトして忘れ、何も保存しない" '! create FAKE_SESSION=other && [ ! -e "$work/created/tokens/xai.gpg" ] && grep -q "^signout" "$work/op-log" && grep -q "^account forget" "$work/op-log"'
 rm -rf "$work/created" "$work/op-log"
 check "--create-tokenは、複数のvaultでも1回だけサインインし、vaultごとにトークンを保存する" 'env PATH="$work/bin:$PATH" OP_RUN_GPG_RECIPIENT=TESTKEY OP_RUN_TOKEN_FILE="$work/created/token.gpg" bash "$script" --create-token xai,grok </dev/null && [ "$(cat "$work/created/tokens/xai.gpg")" = "enc:$vault_token" ] && [ "$(cat "$work/created/tokens/grok.gpg")" = "enc:${vault_token}g" ] && [ "$(grep -c "^signin" "$work/op-log")" = 1 ] && [ "$(grep -c "^service-account create" "$work/op-log")" = 2 ]'
+check "vault専用のトークンだけを置いても、トークンの置き場は本人だけが読める" '[ "$(ls -ld "$work/created" | cut -c1-10)" = drwx------ ] && [ "$(ls -ld "$work/created/tokens" | cut -c1-10)" = drwx------ ]'
 check "--create-tokenは、危ないvault名が1つでもあれば、サインインせずに失敗する" 'rm -f "$work/op-log"; ! env PATH="$work/bin:$PATH" OP_RUN_GPG_RECIPIENT=TESTKEY OP_RUN_TOKEN_FILE="$work/created/token.gpg" bash "$script" --create-token xai,../evil </dev/null 2>"$work/err" && grep -q "vault名に使えない文字" "$work/err" && [ ! -e "$work/op-log" ]'
 for name in '' $'xai\n../evil'; do
   check "--create-tokenは、空や改行を含むvault名を、opを呼ばずに拒む($(printf %q "$name"))" 'rm -f "$work/op-log"; ! env PATH="$work/bin:$PATH" OP_RUN_TOKEN_FILE="$work/created/token.gpg" bash "$script" --create-token "$name" </dev/null 2>"$work/err" && grep -q "vault名に使えない文字" "$work/err" && [ ! -e "$work/op-log" ]'
