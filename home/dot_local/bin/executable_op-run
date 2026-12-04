@@ -8,6 +8,7 @@
 #   op-run <vault 名>[,<vault 名>...] [--] <コマンド> [引数...]
 #   op-run --list <vault 名>[,<vault 名>...]   渡す環境変数の名前だけを表示する (値は出さない)
 #   op-run --set-token [vault 名]  トークンを入力し、GPG で暗号化して保存する (vault名を付けると、そのvault専用)
+#   op-run --create-token <vault 名>  本人のアカウントでサインインし、そのvaultだけを読めるサービスアカウントを作って保存する
 set -euo pipefail
 
 token_file="${OP_RUN_TOKEN_FILE:-$HOME/.config/op-run/token.gpg}"
@@ -32,14 +33,24 @@ usage() {
   exit 2
 }
 
+# 宛先は署名の鍵。OP_RUN_GPG_RECIPIENT はテストが使う
+gpg_recipient() {
+  [ -z "${OP_RUN_GPG_RECIPIENT:-}" ] || { printf '%s' "$OP_RUN_GPG_RECIPIENT"; return; }
+  git config --global user.signingkey || die "git の user.signingkey がない (暗号化の宛先に使う)"
+}
+
 set_token() {
-  local recipient token dir
-  # 宛先は署名の鍵。OP_RUN_GPG_RECIPIENT はテストが使う
-  recipient="${OP_RUN_GPG_RECIPIENT:-}"
-  [ -n "$recipient" ] || recipient="$(git config --global user.signingkey)" || die "git の user.signingkey がない (暗号化の宛先に使う)"
+  local recipient token
+  recipient="$(gpg_recipient)"
   [ -t 0 ] || die "--set-token は端末から実行する"
   read -rsp 'サービスアカウントのトークン (入力は表示されない。1 回だけ貼り付けて Enter): ' token
   printf '\n' >&2
+  store_token "$token" "$recipient"
+}
+
+# 使い方: store_token <トークン> <暗号化の宛先>
+store_token() {
+  local token="$1" recipient="$2" dir
   [ -n "$token" ] || die "トークンが空"
   valid_token "$token" || die "トークンの形式が違う (2 回貼り付けたり、ほかのキーが混ざったりしていないか確かめる)"
   dir="$(dirname "$token_file")"
@@ -49,6 +60,23 @@ set_token() {
   mv "$token_file.tmp" "$token_file"
   printf '保存しました: %s\n' "$token_file" >&2
 }
+
+# 本人のアカウントはすべてのvaultに届くので、サインインはサービスアカウントを作る間だけにする。
+# 前からあったアカウントは残し、このために足したものは忘れる
+create_token() (
+  local vault="$1" recipient added="" session="" token
+  recipient="$(gpg_recipient)"
+  unset OP_SERVICE_ACCOUNT_TOKEN
+  trap '[ -z "$session" ] || op signout --session "$session" >/dev/null 2>&1; [ -z "$added" ] || op account forget --all >/dev/null 2>&1; true' EXIT
+  if ! op account list --format json | jq -e 'length > 0' >/dev/null 2>&1; then
+    added=1
+    op account add || die "1Passwordのアカウントを追加できない"
+  fi
+  session="$(op signin --raw)" || die "1Passwordにサインインできない"
+  token="$(op service-account create "$(hostname)-$vault" --vault "$vault:read_items" --session "$session" --raw </dev/null)" ||
+    die "サービスアカウントを作れない"
+  store_token "$(tr -d ' \t\r\n' <<<"$token")" "$recipient"
+)
 
 # 復号したトークンを出力する。キャッシュが切れていれば gpg がパスフレーズを求める
 read_token() {
@@ -114,6 +142,12 @@ case "$1" in
     [ "$#" -le 2 ] || usage
     [ "$#" -eq 1 ] || use_vault_token "$2" set
     set_token
+    exit 0
+    ;;
+  --create-token)
+    [ "$#" -eq 2 ] || usage
+    use_vault_token "$2" set
+    create_token "$2"
     exit 0
     ;;
   --list)

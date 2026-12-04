@@ -42,6 +42,16 @@ EOF
 cat >"$work/bin/op" <<EOF
 #!/bin/bash
 [ -t 0 ] || cat >/dev/null
+# --create-tokenが本人のアカウントで使うコマンド。呼ばれた順に記録する
+case "\$1 \$2" in
+  "account list") printf '%s\n' "\${FAKE_ACCOUNTS:-[]}"; exit 0 ;;
+  "account add" | "account forget" | signout*) echo "\$*" >>"$work/op-log"; exit 0 ;;
+  "signin --raw") echo "\$*" >>"$work/op-log"; echo "\${FAKE_SESSION-sess}"; exit 0 ;;
+  "service-account create")
+    echo "\$*" >>"$work/op-log"
+    [ -z "\${OP_SERVICE_ACCOUNT_TOKEN:-}" ] && [ "\$*" = "service-account create \$(hostname)-xai --vault xai:read_items --session sess --raw" ] || exit 5
+    echo "$vault_token"; exit 0 ;;
+esac
 case "\${OP_SERVICE_ACCOUNT_TOKEN:-}" in "$token" | "$vault_token") ;; *) echo "bad token" >&2; exit 1 ;; esac
 printf '%s' "\$OP_SERVICE_ACCOUNT_TOKEN" >"$work/used-token"
 case "\$1 \$2" in
@@ -174,6 +184,16 @@ else
   pty=(script -qec "bash '$script' --set-token xai" /dev/null)
 fi
 check "--set-token <vault>は、vault専用のトークンとして保存し、端末のトークンを変えない" 'set_token "$vault_token" && [ "$(cat "$work/new/tokens/xai.gpg")" = "enc:$vault_token" ] && [ "$(cat "$work/new/token.gpg")" = "enc:$token" ]'
+create() { env PATH="$work/bin:$PATH" OP_RUN_GPG_RECIPIENT=TESTKEY OP_RUN_TOKEN_FILE="$work/created/token.gpg" OP_SERVICE_ACCOUNT_TOKEN=caller-token "$@" bash "$script" --create-token xai </dev/null; }
+rm -f "$work/op-log"
+check "--create-tokenは、そのvaultだけを読めるサービスアカウントを作り、トークンを保存する" 'create && [ "$(cat "$work/created/tokens/xai.gpg")" = "enc:$vault_token" ]'
+check "--create-tokenは、足したアカウントでサインインし、終わったらサインアウトして忘れる" '[ "$(cut -d" " -f1-2 "$work/op-log" | tr "\n" ",")" = "account add,signin --raw,service-account create,signout --session,account forget," ]'
+rm -f "$work/op-log"
+check "--create-tokenは、前からあったアカウントを忘れない" 'create FAKE_ACCOUNTS="[{\"url\":\"my.1password.com\"}]" && ! grep -q "account add\|account forget" "$work/op-log" && grep -q "^signout" "$work/op-log"'
+rm -f "$work/op-log"
+rm -rf "$work/created"
+check "--create-tokenは、サービスアカウントを作れなくてもサインアウトして忘れ、何も保存しない" '! create FAKE_SESSION=other && [ ! -e "$work/created/tokens/xai.gpg" ] && grep -q "^signout" "$work/op-log" && grep -q "^account forget" "$work/op-log"'
+check "--create-tokenも危ないvault名を拒み、opを呼ばない" 'rm -f "$work/op-log"; ! env PATH="$work/bin:$PATH" OP_RUN_TOKEN_FILE="$work/created/token.gpg" bash "$script" --create-token ../evil </dev/null 2>"$work/err" && grep -q "vault名に使えない文字" "$work/err" && [ ! -e "$work/op-log" ]'
 check "--set-tokenも危ないvault名を拒む" '! env PATH="$work/bin:$PATH" OP_RUN_GPG_RECIPIENT=TESTKEY OP_RUN_TOKEN_FILE="$work/new/token.gpg" bash "$script" --set-token ../evil </dev/null 2>"$work/err" && grep -q "vault名に使えない文字" "$work/err"'
 
 if [ "$failures" -gt 0 ]; then

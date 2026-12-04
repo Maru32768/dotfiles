@@ -9,6 +9,7 @@
 #   op-run <vault>[,<vault>...] [--] <command> [args...]
 #   op-run --list <vault>[,<vault>...]     prints only the names of the variables, never the values
 #   op-run --set-token [vault]  reads the token and stores it encrypted with GPG (with a vault, for that vault only)
+#   op-run --create-token <vault>  signs in to your own account, creates a service account that reads only that vault, and stores its token
 $ErrorActionPreference = 'Stop'
 
 $TokenFile = if ($env:OP_RUN_TOKEN_FILE) { $env:OP_RUN_TOKEN_FILE } else { Join-Path $HOME '.config\op-run\token.gpg' }
@@ -41,11 +42,15 @@ function Test-Token([string]$Token) {
     return $Token -cmatch '^ops_eyJ[A-Za-z0-9_-]+=*$' -and -not $Token.Substring(4).Contains('ops_eyJ')
 }
 
-function Set-Token {
-    $recipient = & git config --global user.signingkey
+function Set-Token([string]$Token) {
+    # OP_RUN_GPG_RECIPIENT is for the tests
+    $recipient = if ($env:OP_RUN_GPG_RECIPIENT) { $env:OP_RUN_GPG_RECIPIENT } else { & git config --global user.signingkey }
     if (-not $recipient) { Stop-WithError 'git user.signingkey is not set (it is the GPG recipient)' }
-    $secure = Read-Host -AsSecureString 'Service account token (not shown; paste it once, then Enter)'
-    $token = [System.Net.NetworkCredential]::new('', $secure).Password.Trim()
+    if (-not $Token) {
+        $secure = Read-Host -AsSecureString 'Service account token (not shown; paste it once, then Enter)'
+        $Token = [System.Net.NetworkCredential]::new('', $secure).Password
+    }
+    $token = $Token.Trim()
     if (-not $token) { Stop-WithError 'the token is empty' }
     if (-not (Test-Token $token)) { Stop-WithError 'the token is malformed (was it pasted twice, or mixed with other keys?)' }
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $TokenFile) | Out-Null
@@ -53,6 +58,32 @@ function Set-Token {
     if ($LASTEXITCODE -ne 0) { Stop-WithError 'gpg could not encrypt the token' }
     Move-Item -Force -LiteralPath "$TokenFile.tmp" -Destination $TokenFile
     [Console]::Error.WriteLine("Stored: $TokenFile")
+}
+
+# Your own account reaches every vault, so it is signed in only while the service account is created.
+# An account that was there before stays; one added for this is forgotten.
+function New-Token([string]$Vault) {
+    $before = $env:OP_SERVICE_ACCOUNT_TOKEN
+    Remove-Item Env:OP_SERVICE_ACCOUNT_TOKEN -ErrorAction SilentlyContinue
+    $added = $false
+    $session = $null
+    try {
+        $accounts = @((& op account list --format json) -join "`n" | ConvertFrom-Json | ForEach-Object { $_ })
+        if ($LASTEXITCODE -ne 0 -or $accounts.Count -eq 0) {
+            $added = $true
+            & op account add
+            if ($LASTEXITCODE -ne 0) { Stop-WithError 'could not add the 1Password account' }
+        }
+        $session = (& op signin --raw) -join ''
+        if ($LASTEXITCODE -ne 0 -or -not $session) { Stop-WithError 'could not sign in to 1Password' }
+        $token = ($null | & op service-account create "$env:COMPUTERNAME-$Vault" --vault "${Vault}:read_items" --session $session --raw) -join ''
+        if ($LASTEXITCODE -ne 0 -or -not $token) { Stop-WithError 'could not create the service account' }
+        Set-Token $token
+    } finally {
+        if ($session) { & op signout --session $session 2>&1 | Out-Null }
+        if ($added) { & op account forget --all 2>&1 | Out-Null }
+        if ($null -ne $before) { $env:OP_SERVICE_ACCOUNT_TOKEN = $before }
+    }
 }
 
 # gpg asks for the passphrase when its cache has expired
@@ -120,6 +151,12 @@ function Get-AllSecret([string]$Vaults) {
 }
 
 if ($args.Count -eq 0) { Show-Usage }
+if ($args[0] -eq '--create-token') {
+    if ($args.Count -ne 2) { Show-Usage }
+    Use-VaultToken $args[1] -Set
+    New-Token $args[1]
+    exit 0
+}
 if ($args[0] -eq '--set-token') {
     if ($args.Count -gt 2) { Show-Usage }
     if ($args.Count -eq 2) { Use-VaultToken $args[1] -Set }

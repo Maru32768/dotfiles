@@ -25,11 +25,31 @@ Set-Content -LiteralPath (Join-Path $work 'tokens\noodlemap.gpg') -Value $vaultT
 Set-Content -LiteralPath (Join-Path $work 'x.gpg') -Value $vaultToken
 Set-Content -LiteralPath (Join-Path $work 'tokens\sub\x.gpg') -Value $vaultToken
 # Decrypting returns the content of the file, or FAKE_TOKEN when it is set
-Set-Content -LiteralPath (Join-Path $bin 'gpg.cmd') -Encoding Ascii -Value '@if defined FAKE_TOKEN (echo %FAKE_TOKEN%) else (type "%~3")'
+# Encrypting writes the input as is to --output
+Set-Content -LiteralPath (Join-Path $bin 'gpg.cmd') -Encoding Ascii -Value @'
+@echo off
+if "%3"=="--encrypt" findstr "^" >"%~7" & exit /b 0
+if defined FAKE_TOKEN (echo %FAKE_TOKEN%) else (type "%~3")
+'@
 # Fails when the token is wrong, and records the token. Each vault id has a directory of items; records the vault it was asked for.
 # The real op also reads its standard input, so this one reads it all.
 Set-Content -LiteralPath (Join-Path $bin 'op.cmd') -Encoding Ascii -Value @"
 @echo off
+rem The commands --create-token runs with your own account, recorded in order. They prompt on the console, so they do not read the standard input
+if "%1 %2"=="account list" (if defined FAKE_ACCOUNTS (type "%FAKE_ACCOUNTS%") else (echo []))& exit /b 0
+if "%1 %2"=="account add" >>"$work\op-log" echo account add& exit /b 0
+if "%1 %2"=="account forget" >>"$work\op-log" echo account forget& exit /b 0
+if "%1"=="signout" >>"$work\op-log" echo signout& exit /b 0
+if "%1 %2"=="signin --raw" (
+  >>"$work\op-log" echo signin
+  if defined FAKE_SESSION (echo %FAKE_SESSION%) else (echo sess)
+  exit /b 0
+)
+rem exit /b inside a parenthesized block can lose its code, so these checks stay on their own lines
+if "%1 %2"=="service-account create" >>"$work\op-log" echo create
+if "%1 %2"=="service-account create" if defined OP_SERVICE_ACCOUNT_TOKEN exit /b 5
+if "%1 %2"=="service-account create" if not "%3 %5 %7"=="%COMPUTERNAME%-xai xai:read_items sess" exit /b 5
+if "%1 %2"=="service-account create" echo $vaultToken& exit /b 0
 findstr "^" >nul
 if not "%OP_SERVICE_ACCOUNT_TOKEN%"=="$token" if not "%OP_SERVICE_ACCOUNT_TOKEN%"=="$vaultToken" exit /b 1
 >"$work\used-token" echo %OP_SERVICE_ACCOUNT_TOKEN%
@@ -206,6 +226,36 @@ try {
     $code = $LASTEXITCODE
     Remove-Item Env:FAKE_TOKEN
     Check 'a malformed stored token fails with that reason, and the command does not run' ($code -ne 0 -and $err -like '*token is malformed*' -and -not (Test-Path -LiteralPath $marker))
+
+    $opLog = Join-Path $work 'op-log'
+    $created = Join-Path $work 'created\tokens\xai.gpg'
+    $env:OP_RUN_TOKEN_FILE = Join-Path $work 'created\token.gpg'
+    $env:OP_RUN_GPG_RECIPIENT = 'TESTKEY'
+    $env:OP_SERVICE_ACCOUNT_TOKEN = 'caller-token'
+    function Invoke-Create([string]$Vault = 'xai') {
+        Remove-Item -LiteralPath $opLog -ErrorAction SilentlyContinue
+        $null | & pwsh -NoProfile -ExecutionPolicy Bypass -File $script --create-token $Vault 2>$null | Out-Null
+        $code = $LASTEXITCODE
+        $log = if (Test-Path -LiteralPath $opLog) { @(Get-Content -LiteralPath $opLog | ForEach-Object { $_.Trim() }) -join ',' } else { '' }
+        return @{ Code = $code; Log = $log }
+    }
+    $r = Invoke-Create
+    Check '--create-token creates a service account that reads only the vault, and stores its token' (
+        $r.Code -eq 0 -and (Get-Content -LiteralPath $created -Raw).Trim() -ceq $vaultToken)
+    Check '--create-token signs in with an added account, then signs out and forgets it' ($r.Log -ceq 'account add,signin,create,signout,account forget')
+    $env:FAKE_ACCOUNTS = Write-Json (Join-Path $work 'accounts.json') @(, @{ url = 'my.1password.com' })
+    $r = Invoke-Create
+    Remove-Item Env:FAKE_ACCOUNTS
+    Check '--create-token keeps an account that was there before' ($r.Code -eq 0 -and $r.Log -ceq 'signin,create,signout')
+    Remove-Item -Recurse -Force -LiteralPath (Join-Path $work 'created')
+    $env:FAKE_SESSION = 'other'
+    $r = Invoke-Create
+    Remove-Item Env:FAKE_SESSION
+    Check '--create-token signs out and forgets the account when it cannot create the service account, and stores nothing' (
+        $r.Code -ne 0 -and $r.Log -ceq 'account add,signin,create,signout,account forget' -and -not (Test-Path -LiteralPath $created))
+    $r = Invoke-Create '..\evil'
+    Check '--create-token refuses a vault name unsafe as a path, without calling op' ($r.Code -ne 0 -and $r.Log -eq '')
+    Remove-Item Env:OP_SERVICE_ACCOUNT_TOKEN, Env:OP_RUN_GPG_RECIPIENT
 } finally {
     $env:Path = $savedPath
     Remove-Item Env:OP_RUN_TOKEN_FILE, Env:FAKE_VAULTS, Env:FAKE_TOKEN -ErrorAction SilentlyContinue
