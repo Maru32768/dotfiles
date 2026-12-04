@@ -49,7 +49,7 @@ case "\$1 \$2" in
   "signin --raw") echo "\$*" >>"$work/op-log"; echo "\${FAKE_SESSION-sess}"; exit 0 ;;
   "service-account create")
     echo "\$*" >>"$work/op-log"
-    [ -z "\${OP_SERVICE_ACCOUNT_TOKEN:-}" ] && [ "\$3 \$4 \$6 \$7 \$8" = "\$(hostname)-\${5%:read_items} --vault --session sess --raw" ] || exit 5
+    [ -z "\${OP_SERVICE_ACCOUNT_TOKEN:-}" ] && [ "\$4 \$5 \$6 \$7 \$8" = "--vault \${3#"\$(hostname)-"}:read_items --session sess --raw" ] && [ "\$3" != "\${3#"\$(hostname)-"}" ] || exit 5
     echo "$vault_token"; exit 0 ;;
 esac
 case "\${OP_SERVICE_ACCOUNT_TOKEN:-}" in "$token" | "$vault_token") ;; *) echo "bad token" >&2; exit 1 ;; esac
