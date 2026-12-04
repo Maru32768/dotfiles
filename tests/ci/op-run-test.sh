@@ -205,6 +205,7 @@ for name in '' $'xai\n../evil'; do
 done
 # --allで忘れると、前からあったアカウントまで忘れる
 check "--create-tokenは、アカウントの一覧を取れなければ、アカウントを足しも忘れもせずに止まる" 'rm -f "$work/op-log"; ! create FAKE_LIST_FAIL=1 2>/dev/null && [ ! -e "$work/op-log" ]'
+check "--create-tokenは、アカウントの一覧を読めなければ、アカウントを足しも忘れもせずに止まる" 'rm -f "$work/op-log"; ! create FAKE_ACCOUNTS="not json" 2>/dev/null && [ ! -e "$work/op-log" ]'
 check "--create-tokenは、空のアカウントの一覧をアカウント無しと数える" 'rm -f "$work/op-log"; create FAKE_ACCOUNTS= && grep -q "^account add" "$work/op-log"'
 check "--create-tokenは、サインインがセッションを返さなければ、サービスアカウントを作らずに止まる" 'rm -f "$work/op-log"; ! create FAKE_SESSION= 2>/dev/null && ! grep -q "^service-account" "$work/op-log" && grep -q "^account forget" "$work/op-log"'
 check "--create-tokenも危ないvault名を拒み、opを呼ばない" 'rm -f "$work/op-log"; ! env PATH="$work/bin:$PATH" OP_RUN_TOKEN_FILE="$work/created/token.gpg" bash "$script" --create-token ../evil </dev/null 2>"$work/err" && grep -q "vault名に使えない文字" "$work/err" && [ ! -e "$work/op-log" ]'

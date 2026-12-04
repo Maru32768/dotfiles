@@ -64,7 +64,7 @@ store_token() {
 # 本人のアカウントはすべてのvaultに届くので、サインインはサービスアカウントを作る間だけにする。
 # 前からあったアカウントは残し、このために足したものは忘れる
 create_token() (
-  local vault vaults recipient added="" session="" token accounts
+  local vault vaults recipient added="" session="" token accounts count
   # read -raは空の文字列から空の配列を作り、改行の後ろを読まないので、名前の検査をすり抜ける
   [[ -n "$1" && "$1" != *, && "$1" != *$'\n'* ]] || die "vault名に使えない文字がある: $1"
   IFS=, read -ra vaults <<<"$1"
@@ -75,7 +75,9 @@ create_token() (
   trap '[ -z "$session" ] || op signout --session "$session" >/dev/null 2>&1; [ -z "$added" ] || op account forget --all >/dev/null 2>&1; true' EXIT
   # 一覧を取れないまま足すと、後のforget --allが前からあったアカウントも忘れる
   accounts="$(op account list --format json)" || die "1Passwordのアカウントの一覧を取得できない"
-  if ! jq -e 'length > 0' >/dev/null 2>&1 <<<"$accounts"; then
+  # jqの失敗もアカウント無しと数えると、同じく前からあったアカウントを忘れる
+  count="$(jq length <<<"$accounts")" || die "1Passwordのアカウントの一覧を読めない"
+  if [ "${count:-0}" = 0 ]; then
     added=1
     op account add || die "1Passwordのアカウントを追加できない"
   fi
