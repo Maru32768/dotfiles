@@ -5,7 +5,7 @@ APIキーやトークンは、1Passwordのvaultに置く。使うときは`op-ru
 | もの | 置き場所 |
 |---|---|
 | APIキーの値 | 1Password。リポジトリごとにvaultを分ける(`lattice`、`commandlib`、`noodlemap`) |
-| サービスアカウントのトークン | `~/.config/op-run/token.gpg`。自分のGPG鍵で暗号化する。リポジトリには入れない |
+| サービスアカウントのトークン | 端末のトークンは`~/.config/op-run/token.gpg`、vault専用のトークンは`~/.config/op-run/tokens/<vault名>.gpg`。自分のGPG鍵で暗号化する。リポジトリには入れない |
 | `op`(CLI) | mise(`aqua:1password/cli`、`mise.lock`で固定) |
 | `op-run` | chezmoiが`~/.local/bin`に置く。Linuxはbash(`op-run`)、WindowsはPowerShell(`op-run.cmd`と`op-run.ps1`) |
 
@@ -17,11 +17,15 @@ Webサービスのパスワードも1Passwordに置く。長く保管する鍵�
 op-run noodlemap -- terraform plan
 ```
 
-1. `~/.config/op-run/token.gpg`を復号する。gpg-agentのキャッシュが切れていれば、パスフレーズの入力画面が出る。
+1. そのvault専用のトークン(`~/.config/op-run/tokens/noodlemap.gpg`)があればそれを、無ければ端末のトークン(`~/.config/op-run/token.gpg`)を復号する。gpg-agentのキャッシュが切れていれば、パスフレーズの入力画面が出る。
 2. vault名からIDを引き、そのvaultのアイテムを取ってくる。
 3. アイテムのタイトルを環境変数の名前に、アイテムの秘匿フィールドの値を環境変数の値にして、コマンドを実行する。トークンはコマンドに渡さない。
 
-渡す変数の名前だけを確かめるには`op-run --list noodlemap`を使う。値は表示しない。
+渡す変数の名前だけを確かめるには`op-run --list noodlemap`を使う。値は表示しない。トークンは実行と同じ規則で選ぶ。
+
+複数のvaultを使うコマンドには、vault名をカンマで区切って渡す(`op-run jev,cadence -- <コマンド>`、`op-run --list jev,cadence`)。トークンはvaultごとに上の規則で選ぶ。同じタイトルのアイテムが複数のvaultにあれば、`op-run`は何も実行せずに失敗する。
+
+vault名はトークンのファイル名になるので、英数字と`.`、`_`、`-`だけにし、先頭は英数字か`_`にする。ほかの名前(`..`や`/`を含むものなど)は、vault専用のトークンが無くても`op-run`が拒む。
 
 ### プロジェクトで使う
 
@@ -51,6 +55,8 @@ PowerShellからは`op-run.ps1`が、`cmd`からは`op-run.cmd`が呼ばれる�
 
 macでは`op-run`と1PasswordのCLIを入れないので、この準備は要らない(`docs/mac.md`)。
 
+サービスアカウントは、作った後に読めるvaultを足せない。そのため、新しいvaultはそのvault専用のサービスアカウントで読む。端末のトークンを作り直さずに済み、トークンが1つ漏れても届くのはそのvaultだけになる。
+
 1. 1PasswordのWeb画面のDeveloperから、その端末用のサービスアカウント(`windows`、`dev`など)を作る。使うvaultに読み取りだけの権限を付ける。
 2. 表示されたトークンを、その端末で保存する。
 
@@ -62,7 +68,15 @@ macでは`op-run`と1PasswordのCLIを入れないので、この準備は要ら
 
 3. `doctor`の「1Passwordのサービスアカウントのトークン」がPASSになることを確かめる。
 
-端末を作り直したら、古いサービスアカウントをWeb画面で削除する。
+vaultを足すときは、端末のサービスアカウントを作り直さず、そのvaultだけを読めるサービスアカウント(`windows-xai`など)を作り、vault名を付けて保存する。
+
+```bash
+op-run --set-token xai
+```
+
+`~/.config/op-run/tokens/xai.gpg`に保存され、以後の`op-run xai`はこのトークンを使う。端末のトークンは変わらない。
+
+端末を作り直したら、その端末の古いサービスアカウント(vault専用のものも)をWeb画面で削除する。
 
 `agent`と`research`の環境にはサービスアカウントを作らない。researchのAPIキーはWindows側の`op-run`から`lab.ps1 run`に渡す(`docs/research.md`)。`verify-isolation.sh`が、トークンのファイル、`OP_SERVICE_ACCOUNT_TOKEN`などの1Passwordの環境変数、`op`に追加したアカウント、APIキーの環境変数がないことを確かめる。researchの起動前の検査は、渡した`ANTHROPIC_API_KEY`だけを外した環境で実行する。
 

@@ -63,9 +63,12 @@ if (& gpg --list-secret-keys $GpgFingerprint 2>$null) {
     Todo 'GPG signing key: restore it, see docs/gpg.md'
 }
 
-$opToken = Join-Path $HOME '.config\op-run\token.gpg'
-if ((Test-Path -LiteralPath $opToken) -and (Get-Item -LiteralPath $opToken).Length -gt 0) {
+$opTokens = @(Get-Item -Path (Join-Path $HOME '.config\op-run\token.gpg'), (Join-Path $HOME '.config\op-run\tokens\*.gpg') -ErrorAction SilentlyContinue)
+if ($opTokens.Count -gt 0) {
     Pass '1Password service account token'
+    foreach ($file in $opTokens) {
+        if ($file.Length -eq 0) { Todo "1Password token is empty: $($file.FullName) (store it again with op-run --set-token)" }
+    }
 } else {
     Todo '1Password service account token: run op-run --set-token, see docs/secrets.md'
 }

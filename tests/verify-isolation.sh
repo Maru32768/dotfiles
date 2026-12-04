@@ -133,6 +133,7 @@ blocked "秘密情報の環境変数がない" '[ -n "$(secret_env)" ]'
 for file in .aws/credentials .config/gh/hosts.yml .git-credentials .netrc .npmrc .docker/config.json .claude/.credentials.json .config/op-run/token.gpg; do
   blocked "~/$file に中身がない" "[ -s \"\$HOME/$file\" ]"
 done
+blocked "~/.config/op-run/tokensにvault専用のトークンがない" 'compgen -G "$HOME/.config/op-run/tokens/*.gpg"'
 # 1Password のアカウントにもサインインしない。サービスアカウントでなく本人のアカウントなら、すべての vault に届く (docs/secrets.md)
 blocked "1Password CLI にアカウントがない" 'op account list --format json 2>/dev/null | jq -e "length > 0"'
 

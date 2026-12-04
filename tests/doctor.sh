@@ -190,8 +190,11 @@ fi
 # mac では 1Password を使わない (docs/mac.md)
 if [ "$host" = mac ]; then
   :
-elif [ -s ~/.config/op-run/token.gpg ]; then
+elif [ -s ~/.config/op-run/token.gpg ] || compgen -G "$HOME/.config/op-run/tokens/*.gpg" >/dev/null; then
   pass "1Password のサービスアカウントのトークン"
+  for f in ~/.config/op-run/token.gpg ~/.config/op-run/tokens/*.gpg; do
+    [ ! -e "$f" ] || [ -s "$f" ] || todo "1Passwordのトークンが空: $f (op-run --set-tokenで保存し直す)"
+  done
 else
   todo "1Password のサービスアカウントのトークン: op-run --set-token を実行 (docs/secrets.md)"
 fi

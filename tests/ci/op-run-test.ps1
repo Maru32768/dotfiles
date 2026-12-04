@@ -17,15 +17,22 @@ function Fail([string]$Name) { Write-Host "FAIL $Name"; $script:failures++ }
 function Check([string]$Name, [bool]$Ok) { if ($Ok) { Pass $Name } else { Fail $Name } }
 
 $token = "ops_eyJzaWduSW5BZGRyZXNzIjoibXkuMXBhc3N3b3JkLmNvbSJ9-_$PID"
-Set-Content -LiteralPath (Join-Path $work 'token.gpg') -Value 'encrypted'
-# Decrypting returns the token, or FAKE_TOKEN when it is set
-Set-Content -LiteralPath (Join-Path $bin 'gpg.cmd') -Encoding Ascii -Value "@if defined FAKE_TOKEN (echo %FAKE_TOKEN%) else (echo $token)"
-# Fails when the token is wrong. Each vault id has a directory of items; records the vault it was asked for.
+$vaultToken = "ops_eyJ2YXVsdCI6InZhdWx0In0-_$PID"
+New-Item -ItemType Directory -Force -Path (Join-Path $work 'tokens\sub') | Out-Null
+Set-Content -LiteralPath (Join-Path $work 'token.gpg') -Value $token
+Set-Content -LiteralPath (Join-Path $work 'tokens\noodlemap.gpg') -Value $vaultToken
+# Token files outside tokens\ that a dangerous vault name could reach
+Set-Content -LiteralPath (Join-Path $work 'x.gpg') -Value $vaultToken
+Set-Content -LiteralPath (Join-Path $work 'tokens\sub\x.gpg') -Value $vaultToken
+# Decrypting returns the content of the file, or FAKE_TOKEN when it is set
+Set-Content -LiteralPath (Join-Path $bin 'gpg.cmd') -Encoding Ascii -Value '@if defined FAKE_TOKEN (echo %FAKE_TOKEN%) else (type "%~3")'
+# Fails when the token is wrong, and records the token. Each vault id has a directory of items; records the vault it was asked for.
 # The real op also reads its standard input, so this one reads it all.
 Set-Content -LiteralPath (Join-Path $bin 'op.cmd') -Encoding Ascii -Value @"
 @echo off
 findstr "^" >nul
-if not "%OP_SERVICE_ACCOUNT_TOKEN%"=="$token" exit /b 1
+if not "%OP_SERVICE_ACCOUNT_TOKEN%"=="$token" if not "%OP_SERVICE_ACCOUNT_TOKEN%"=="$vaultToken" exit /b 1
+>"$work\used-token" echo %OP_SERVICE_ACCOUNT_TOKEN%
 if "%1 %2"=="vault list" type "%FAKE_VAULTS%" & exit /b 0
 if "%1 %2"=="item list" (
   >"$work\requested-vault" echo %4
@@ -60,6 +67,7 @@ $vaults = Write-Json (Join-Path $work 'vaults.json') @(@{ id = 'v-noodlemap'; na
     @{ id = 'v-kelvin'; name = 'kelvin' })
 $vaultsDup = Write-Json (Join-Path $work 'vaults-dup.json') @(@{ id = 'v-a'; name = 'dup' }, @{ id = 'v-b'; name = 'dup' })
 Write-Item 'v-noodlemap' @(@('CLOUDFLARE_API_TOKEN', 'cf value'), @('MULTI', 'a b = c'), @('EMPTY_EXTRA', 'kept', ''))
+Write-Item 'v-lattice' @(, @('LATTICE', 'l'))
 Write-Item 'v-bad' @(, @('BAD=NAME', 'x'))
 Write-Item 'v-dupkey' @(@('A', '1'), @('a', '2'))
 Write-Item 'v-none' @(, @('NOTHING'))
@@ -101,12 +109,41 @@ try {
     $r = Invoke-OpRun @('noodlemap', '--', 'pwsh', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $printEnv, 'x y', 'z')
     Check 'concealed values reach the command, empty ones are not counted, arguments stay intact' ($r.Output -ceq 'cf value|a b = c|kept|unset|x y,z')
     Check 'the vault name is resolved to its id' ((Get-Content -LiteralPath (Join-Path $work 'requested-vault')).Trim() -eq 'v-noodlemap')
+    $usedToken = Join-Path $work 'used-token'
+    Check 'the token of the vault is used when there is one' ((Get-Content -LiteralPath $usedToken).Trim() -ceq $vaultToken)
+    $r = Invoke-OpRun @('lattice', '--', 'pwsh', '-NoProfile', '-Command', 'exit 0')
+    Check 'the token of the machine is used when the vault has none' ($r.Code -eq 0 -and (Get-Content -LiteralPath $usedToken).Trim() -ceq $token)
+    $r = Invoke-OpRun @('--list', 'noodlemap')
+    Check '--list uses the token of the vault too' ($r.Code -eq 0 -and (Get-Content -LiteralPath $usedToken).Trim() -ceq $vaultToken)
+    # noodlemap is read with its own token and lattice with the token of the machine
+    $r = Invoke-OpRun @('noodlemap,lattice', '--', 'pwsh', '-NoProfile', '-Command', 'Write-Output "$env:CLOUDFLARE_API_TOKEN|$env:LATTICE"')
+    Check 'comma-separated vaults are each read with their own token' ($r.Output -ceq 'cf value|l')
+    $r = Invoke-OpRun @('--list', 'lattice,noodlemap')
+    Check '--list accepts several vaults' ($r.Output -ceq "CLOUDFLARE_API_TOKEN`nEMPTY_EXTRA`nLATTICE`nMULTI")
+    Remove-Item -LiteralPath $marker -ErrorAction SilentlyContinue
+    $err = (& pwsh -NoProfile -ExecutionPolicy Bypass -File $script @(@('noodlemap,noodlemap', '--') + $touch) 2>&1) -join "`n"
+    Check 'an item name found in two vaults fails with that reason, and the command does not run' (
+        $LASTEXITCODE -ne 0 -and $err -like '*more than one vault has an item with the same name*' -and -not (Test-Path -LiteralPath $marker))
+    foreach ($name in @('lattice,', ',lattice', 'lattice,,noodlemap', 'lattice,..\x')) {
+        Remove-Item -LiteralPath $marker -ErrorAction SilentlyContinue
+        $err = (& pwsh -NoProfile -ExecutionPolicy Bypass -File $script @(@($name, '--') + $touch) 2>&1) -join "`n"
+        Check "an empty or unsafe vault name in a list ($name) fails, and the command does not run" (
+            $LASTEXITCODE -ne 0 -and $err -like '*vault name has characters*' -and -not (Test-Path -LiteralPath $marker))
+    }
+    foreach ($name in @('..', '..\x', '../x', 'sub\x', 'sub/x', '.hidden')) {
+        Remove-Item -LiteralPath $marker -ErrorAction SilentlyContinue
+        $err = (& pwsh -NoProfile -ExecutionPolicy Bypass -File $script @(@($name, '--') + $touch) 2>&1) -join "`n"
+        Check "a vault name unsafe as a path ($name) fails with that reason, and the command does not run" (
+            $LASTEXITCODE -ne 0 -and $err -like '*vault name has characters*' -and -not (Test-Path -LiteralPath $marker))
+        $err = (& pwsh -NoProfile -ExecutionPolicy Bypass -File $script --list $name 2>&1) -join "`n"
+        Check "--list refuses a vault name unsafe as a path ($name)" ($LASTEXITCODE -ne 0 -and $err -like '*vault name has characters*')
+    }
 
     $env:OP_SERVICE_ACCOUNT_TOKEN = 'caller-token'
     $r = Invoke-OpRun @('noodlemap', 'pwsh', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $printEnv)
     Remove-Item Env:OP_SERVICE_ACCOUNT_TOKEN
     Check 'works without --' ($r.Output -like 'cf value|*')
-    Check 'neither the token nor the caller token reaches the command' ($r.Output -like '*|unset|*' -and $r.Output -notlike "*$token*")
+    Check 'neither the token nor the caller token reaches the command' ($r.Output -like '*|unset|*' -and $r.Output -notlike "*$token*" -and $r.Output -notlike "*$vaultToken*")
 
     $r = Invoke-OpRun @('noodlemap', '--', 'pwsh', '-NoProfile', '-Command', 'exit 7')
     Check 'the exit code of the command is returned' ($r.Code -eq 7)
@@ -158,7 +195,7 @@ try {
     Check 'an item that op cannot get fails, and the command does not run' (Test-FailsWithoutRunning 'broken')
 
     $env:OP_RUN_TOKEN_FILE = Join-Path $work 'missing.gpg'
-    Check 'a missing token file fails, and the command does not run' (Test-FailsWithoutRunning 'noodlemap')
+    Check 'a missing token file fails, and the command does not run' (Test-FailsWithoutRunning 'lattice')
     $env:OP_RUN_TOKEN_FILE = Join-Path $work 'token.gpg'
 
     Check 'a missing command fails' ((Invoke-OpRun @('noodlemap', '--')).Code -ne 0)

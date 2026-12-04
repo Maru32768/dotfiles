@@ -1,20 +1,33 @@
 # Runs a command with the secrets of one 1Password vault as environment variables.
 # Each item in the vault becomes one variable: the item title is the name, its concealed field the value.
-# The service account token is stored encrypted with GPG and decrypted on each run (docs/secrets.md).
+# The service account token is stored encrypted with GPG and decrypted on each run.
+# A token for the vault (tokens\<vault>.gpg) is used when there is one, else the token of the machine (docs/secrets.md).
 # This is the Windows version of ~/.local/bin/op-run. op-run.cmd calls it, so cmd (and so mise
 # tasks, which run through cmd on Windows) can find it.
 # Keep this file ASCII: Windows PowerShell 5.1 misreads UTF-8 without a BOM.
 #
-#   op-run <vault> [--] <command> [args...]
-#   op-run --list <vault>     prints only the names of the variables, never the values
-#   op-run --set-token        reads the token and stores it encrypted with GPG
+#   op-run <vault>[,<vault>...] [--] <command> [args...]
+#   op-run --list <vault>[,<vault>...]     prints only the names of the variables, never the values
+#   op-run --set-token [vault]  reads the token and stores it encrypted with GPG (with a vault, for that vault only)
 $ErrorActionPreference = 'Stop'
 
 $TokenFile = if ($env:OP_RUN_TOKEN_FILE) { $env:OP_RUN_TOKEN_FILE } else { Join-Path $HOME '.config\op-run\token.gpg' }
 
+$MachineTokenFile = $TokenFile
+$TokenDir = Join-Path (Split-Path -Parent $TokenFile) 'tokens'
+
 function Stop-WithError([string]$Message) {
     [Console]::Error.WriteLine("op-run: $Message")
     exit 1
+}
+
+# The vault name becomes a file name, so names with .. or separators are refused
+function Use-VaultToken([string]$Vault, [switch]$Set) {
+    if ($Vault -cnotmatch '\A[A-Za-z0-9_][A-Za-z0-9._-]*\z') {
+        Stop-WithError "the vault name has characters that are not allowed: $Vault (letters, digits, ., _, -; not starting with . or -)"
+    }
+    $path = Join-Path $TokenDir "$Vault.gpg"
+    if ($Set -or (Test-Path -LiteralPath $path -PathType Leaf)) { $script:TokenFile = $path }
 }
 
 function Show-Usage {
@@ -91,16 +104,31 @@ function Get-VaultSecret([string]$Token, [string]$Name) {
     return , $secrets
 }
 
+# Each vault picks its own token
+function Get-AllSecret([string]$Vaults) {
+    if ($Vaults.EndsWith(',')) { Stop-WithError "the vault name has characters that are not allowed: $Vaults" }
+    $secrets = @(foreach ($vault in $Vaults.Split(',')) {
+        $script:TokenFile = $MachineTokenFile
+        Use-VaultToken $vault
+        $vaultSecrets = Get-VaultSecret (Read-Token) $vault
+        $vaultSecrets
+    })
+    # Windows does not tell environment variables apart by case, so neither does this check
+    $dup = @($secrets | Group-Object key | Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Name })
+    if ($dup.Count -gt 0) { Stop-WithError "more than one vault has an item with the same name: $($dup -join ' ')" }
+    return , $secrets
+}
+
 if ($args.Count -eq 0) { Show-Usage }
 if ($args[0] -eq '--set-token') {
-    if ($args.Count -ne 1) { Show-Usage }
+    if ($args.Count -gt 2) { Show-Usage }
+    if ($args.Count -eq 2) { Use-VaultToken $args[1] -Set }
     Set-Token
     exit 0
 }
 if ($args[0] -eq '--list') {
     if ($args.Count -ne 2) { Show-Usage }
-    $token = Read-Token
-    Get-VaultSecret $token $args[1] | ForEach-Object { $_.key } | Sort-Object
+    Get-AllSecret $args[1] | ForEach-Object { $_.key } | Sort-Object
     exit 0
 }
 if ($args[0] -like '-*') { Show-Usage }
@@ -114,9 +142,7 @@ if ($rest.Count -eq 0) { Show-Usage }
 # the command. Put back what the caller had once the command ends, even when it fails.
 $callerEnv = @{ OP_SERVICE_ACCOUNT_TOKEN = $env:OP_SERVICE_ACCOUNT_TOKEN }
 try {
-    $token = Read-Token
-    $secrets = Get-VaultSecret $token $vault
-    Remove-Variable token
+    $secrets = Get-AllSecret $vault
     # A token the caller already had is not passed on either
     Remove-Item Env:OP_SERVICE_ACCOUNT_TOKEN -ErrorAction SilentlyContinue
     foreach ($secret in $secrets) {

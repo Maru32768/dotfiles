@@ -1,15 +1,17 @@
 #!/bin/bash
 # 1Password の 1 つの vault に置いた秘密情報を、指定したコマンドにだけ環境変数で渡す。
 # vault の 1 つのアイテムが 1 つの環境変数になる。名前はアイテムのタイトル、値はアイテムの秘匿フィールド。
-# サービスアカウントのトークンは GPG で暗号化して置き、実行のたびに復号する (docs/secrets.md)。
+# サービスアカウントのトークンは GPG で暗号化して置き、実行のたびに復号する。
+# vault専用のトークン(tokens/<vault名>.gpg)があればそれを、無ければ端末のトークンを使う(docs/secrets.md)。
 # Windows では op-run.cmd と op-run.ps1 が同じことをする。
 #
-#   op-run <vault 名> [--] <コマンド> [引数...]
-#   op-run --list <vault 名>   渡す環境変数の名前だけを表示する (値は出さない)
-#   op-run --set-token         トークンを入力し、GPG で暗号化して保存する
+#   op-run <vault 名>[,<vault 名>...] [--] <コマンド> [引数...]
+#   op-run --list <vault 名>[,<vault 名>...]   渡す環境変数の名前だけを表示する (値は出さない)
+#   op-run --set-token [vault 名]  トークンを入力し、GPG で暗号化して保存する (vault名を付けると、そのvault専用)
 set -euo pipefail
 
 token_file="${OP_RUN_TOKEN_FILE:-$HOME/.config/op-run/token.gpg}"
+token_dir="$(dirname "$token_file")/tokens"
 
 die() {
   printf 'op-run: %s\n' "$1" >&2
@@ -18,6 +20,12 @@ die() {
 
 # ops_ の後に、JSON を base64url にしたもの。2 回貼り付けたものは ops_eyJ が 2 回現れる
 valid_token() { [[ "$1" =~ ^ops_eyJ[A-Za-z0-9_-]+=*$ && "${1:4}" != *ops_eyJ* ]]; }
+
+# vault名をファイル名に使うので、`..`や区切り文字を含む名前を拒む
+use_vault_token() {
+  [[ "$1" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*$ ]] || die "vault名に使えない文字がある: $1 (英数字と｢.｣｢_｣｢-｣で、先頭は英数字か｢_｣)"
+  if [ "${2:-}" = set ] || [ -f "$token_dir/$1.gpg" ]; then token_file="$token_dir/$1.gpg"; fi
+}
 
 usage() {
   sed -n 's/^#   //p' "${BASH_SOURCE[0]}" >&2
@@ -84,18 +92,33 @@ to_secrets() {
   jq 'map({key, value: .values[0]})' <<<"$items"
 }
 
+# 使い方: vault_secrets <カンマ区切りの vault 名>  (すべての vault の [{key, value}] を 1 つにして出力する)
+# vault ごとにトークンを選ぶので、トークンの選択から取得までをサブシェルで閉じる
+vault_secrets() {
+  local vault part all="" vaults
+  [[ "$1" != *, ]] || die "vault名に使えない文字がある: $1"
+  IFS=, read -ra vaults <<<"$1"
+  for vault in "${vaults[@]}"; do
+    part="$(use_vault_token "$vault" && token="$(read_token)" && items="$(vault_items "$token" "$vault")" && to_secrets "$items")" || exit 1
+    all+="$part"
+  done
+  all="$(jq -s add <<<"$all")"
+  jq -e '[.[].key] | length == (unique | length)' >/dev/null <<<"$all" ||
+    die "同じ名前のアイテムが複数の vault にある: $(jq -r '[group_by(.key)[] | select(length > 1) | .[0].key] | join(" ")' <<<"$all")"
+  printf '%s' "$all"
+}
+
 [ "$#" -gt 0 ] || usage
 case "$1" in
   --set-token)
-    [ "$#" -eq 1 ] || usage
+    [ "$#" -le 2 ] || usage
+    [ "$#" -eq 1 ] || use_vault_token "$2" set
     set_token
     exit 0
     ;;
   --list)
     [ "$#" -eq 2 ] || usage
-    token="$(read_token)"
-    items="$(vault_items "$token" "$2")"
-    secrets="$(to_secrets "$items")"
+    secrets="$(vault_secrets "$2")"
     jq -r '.[].key' <<<"$secrets" | sort
     exit 0
     ;;
@@ -107,12 +130,7 @@ shift
 [ "${1:-}" = -- ] && shift
 [ "$#" -gt 0 ] || usage
 
-# 失敗を拾えるよう、トークンの復号と取得は別の行で行う
-token="$(read_token)"
-items="$(vault_items "$token" "$vault")"
-unset token
-secrets="$(to_secrets "$items")"
-unset items
+secrets="$(vault_secrets "$vault")"
 # 呼び出し元が持っていたトークンも、コマンドには渡さない
 unset OP_SERVICE_ACCOUNT_TOKEN
 while IFS= read -r -d '' pair; do

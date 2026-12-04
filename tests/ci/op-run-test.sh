@@ -16,11 +16,13 @@ check() { if eval "$2" >/dev/null 2>&1; then pass "$1"; else fail "$1"; fi; }
 blocked() { if eval "$2" >/dev/null 2>&1; then fail "$1"; else pass "$1"; fi; }
 
 token="ops_eyJzaWduSW5BZGRyZXNzIjoibXkuMXBhc3N3b3JkLmNvbSJ9-_$$"
-mkdir -p "$work/bin" "$work/items"
+vault_token="ops_eyJ2YXVsdCI6InZhdWx0In0-_$$"
+mkdir -p "$work/bin" "$work/items" "$work/tokens"
 printf 'encrypted' >"$work/token.gpg"
+printf 'enc:%s' "$vault_token" >"$work/tokens/noodlemap.gpg"
 
 # 偽の gpg: 暗号化では、宛先が TESTKEY のときだけ、入力に enc: を付けて --output に書く。
-# 復号ではトークン (FAKE_TOKEN があればそれ) を返す
+# 復号では、`enc:`で始まるファイルならその後ろを、ほかはトークン(FAKE_TOKENがあればそれ)を返す
 cat >"$work/bin/gpg" <<EOF
 #!/bin/bash
 if [[ " \$* " == *" --encrypt "* ]]; then
@@ -28,17 +30,20 @@ if [[ " \$* " == *" --encrypt "* ]]; then
   { printf 'enc:'; cat; } >"\${*: -1}"
   exit 0
 fi
-[ "\${*: -1}" = "$work/token.gpg" ] || exit 2
+[ -f "\${*: -1}" ] || exit 2
+content="\$(cat "\${*: -1}")"
+[[ "\$content" == enc:* ]] && { printf '%s\n' "\${content#enc:}"; exit 0; }
 printf '%s\n' "\${FAKE_TOKEN:-$token}"
 EOF
 
-# 偽の op: トークンが合わなければ失敗する。vault の ID ごとのディレクトリにアイテムを置き、
+# 偽のop: トークンが合わなければ失敗し、使ったトークンを記録する。vaultのIDごとのディレクトリにアイテムを置き、
 # 求められた vault の ID を記録する。FAKE_VAULTS で vault の一覧を変える。
 # 本物の op は標準入力からも対象を読むので、端末でない標準入力は読み捨てる
 cat >"$work/bin/op" <<EOF
 #!/bin/bash
 [ -t 0 ] || cat >/dev/null
-[ "\${OP_SERVICE_ACCOUNT_TOKEN:-}" = "$token" ] || { echo "bad token" >&2; exit 1; }
+case "\${OP_SERVICE_ACCOUNT_TOKEN:-}" in "$token" | "$vault_token") ;; *) echo "bad token" >&2; exit 1 ;; esac
+printf '%s' "\$OP_SERVICE_ACCOUNT_TOKEN" >"$work/used-token"
 case "\$1 \$2" in
   "vault list") cat "\${FAKE_VAULTS:-$work/vaults.json}" ;;
   "item list")
@@ -80,16 +85,37 @@ item v-nltitle i1 "FOO
 " "SEKRIT-NL"
 # 検査がどれか 1 つではなくすべてのアイテムを見ることを確かめるため、正しいアイテムも置く
 for vault in v-bad v-two v-emptytitle v-nltitle; do item "$vault" i0 GOOD g; done
+item v-lattice i1 LATTICE l
 
+marker="$work/ran"
 run() { env PATH="$work/bin:$PATH" OP_RUN_TOKEN_FILE="$work/token.gpg" "$@"; }
 
 out="$(run bash "$script" noodlemap -- bash -c 'printf "%s|%s|%s|%s" "$CLOUDFLARE_API_TOKEN" "$MULTI" "$EMPTY_EXTRA" "${OP_SERVICE_ACCOUNT_TOKEN-unset}"')"
 check "秘匿フィールドの値がコマンドの環境変数に入る (空の秘匿フィールドは数えない)" '[ "$out" = "cf value|line1
 line2 = x|kept|unset" ]'
 check "vault 名から ID を引いて渡す" '[ "$(cat "$work/requested-vault")" = v-noodlemap ]'
+check "vault専用のトークンがあれば、それを使う" '[ "$(cat "$work/used-token")" = "$vault_token" ]'
+check "vault専用のトークンがなければ、端末のトークンを使う" 'run bash "$script" lattice -- true && [ "$(cat "$work/used-token")" = "$token" ]'
+check "--listもvault専用のトークンを使う" 'run bash "$script" --list noodlemap && [ "$(cat "$work/used-token")" = "$vault_token" ]'
+# noodlemapはvault専用のトークンで、latticeは端末のトークンで読む。偽のopはどちらかのトークンでしか通さない
+out="$(run bash "$script" noodlemap,lattice -- bash -c 'printf "%s|%s" "$CLOUDFLARE_API_TOKEN" "$LATTICE"')"
+check "カンマで区切った複数のvaultを、それぞれのトークンで読んで渡す" '[ "$out" = "cf value|l" ]'
+check "--listも複数のvaultを受け付ける" '[ "$(run bash "$script" --list lattice,noodlemap | tr "\n" " ")" = "CLOUDFLARE_API_TOKEN EMPTY_EXTRA LATTICE MULTI " ]'
+check "同じ名前のアイテムが複数のvaultにあれば、そう伝えて失敗する" '! run bash "$script" noodlemap,noodlemap -- touch "$marker" 2>"$work/err" && grep -q "同じ名前のアイテムが複数の vault にある" "$work/err" && [ ! -e "$marker" ]'
+for name in 'lattice,' ,lattice lattice,,noodlemap lattice,../x; do
+  check "空のvault名や危ないvault名($name)を含めば失敗する" '! run bash "$script" "$name" -- touch "$marker" 2>"$work/err" && grep -q "vault名に使えない文字" "$work/err" && [ ! -e "$marker" ]'
+done
+# tokens/の外を指す名前。外に置いたトークンを読めば、コマンドが動いてしまう
+mkdir -p "$work/tokens/sub"
+printf 'enc:%s' "$vault_token" >"$work/x.gpg"
+printf 'enc:%s' "$vault_token" >"$work/tokens/sub/x.gpg"
+for name in .. ../x sub/x 'sub\x' .hidden; do
+  check "パスとして危ないvault名($name)は、そう伝えて失敗する" '! run bash "$script" "$name" -- touch "$marker" 2>"$work/err" && grep -q "vault名に使えない文字" "$work/err" && [ ! -e "$marker" ]'
+  check "--listも危ないvault名($name)を拒む" '! run bash "$script" --list "$name" 2>"$work/err" && grep -q "vault名に使えない文字" "$work/err"'
+done
 out="$(run env OP_SERVICE_ACCOUNT_TOKEN=caller-token bash "$script" noodlemap env)"
 check "-- を省いても動く" '[[ "$out" == *"CLOUDFLARE_API_TOKEN=cf value"* ]]'
-blocked "トークンがコマンドに渡らない" '[[ "$out" == *"$token"* ]]'
+blocked "トークンがコマンドに渡らない" '[[ "$out" == *"$token"* || "$out" == *"$vault_token"* ]]'
 blocked "呼び出し元の OP_SERVICE_ACCOUNT_TOKEN もコマンドに渡らない" '[[ "$out" == *caller-token* ]]'
 blocked "アイテムのほかのフィールドは渡さない" '[[ "$out" == *someone* ]]'
 
@@ -104,7 +130,6 @@ check "--list は名前だけを出す" '[ "$out" = "CLOUDFLARE_API_TOKEN
 EMPTY_EXTRA
 MULTI" ]'
 
-marker="$work/ran"
 blocked "知らない vault は失敗する" 'run bash "$script" nope -- touch "$marker"'
 blocked "vault 名は大文字と小文字を区別して比べる" 'run bash "$script" NOODLEMAP -- touch "$marker"'
 check "同じ名前の vault が複数あれば、そう伝えて失敗する" '! FAKE_VAULTS="$work/vaults-dup.json" run bash "$script" dup -- touch "$marker" 2>"$work/err" && grep -q "vault dup が 2 個ある" "$work/err"'
@@ -119,10 +144,10 @@ blocked "秘匿フィールドのないアイテムがあれば失敗する" 'ru
 check "秘匿フィールドが 2 つあるアイテムがあれば、そう伝えて失敗する" '! run bash "$script" two -- touch "$marker" 2>"$work/err" && grep -q "ちょうど 1 つではない.*TWO" "$work/err"'
 blocked "アイテムを取得できなければ失敗する" 'run bash "$script" broken -- touch "$marker"'
 blocked "そのときコマンドは実行しない" '[ -e "$marker" ]'
-blocked "トークンのファイルがなければ失敗する" 'env PATH="$work/bin:$PATH" OP_RUN_TOKEN_FILE="$work/missing.gpg" bash "$script" noodlemap -- touch "$marker"'
+blocked "トークンのファイルがなければ失敗する" 'env PATH="$work/bin:$PATH" OP_RUN_TOKEN_FILE="$work/missing.gpg" bash "$script" lattice -- touch "$marker"'
 blocked "そのときコマンドは実行しない" '[ -e "$marker" ]'
 blocked "コマンドがなければ失敗する" 'run bash "$script" noodlemap --'
-check "保存したトークンの形式が違えば、そう伝えて失敗する" '! FAKE_TOKEN="$token$token" run bash "$script" noodlemap -- touch "$marker" 2>"$work/err" && grep -q "トークンの形式が違う" "$work/err"'
+check "保存したトークンの形式が違えば、そう伝えて失敗する" '! FAKE_TOKEN="$token$token" run bash "$script" lattice -- touch "$marker" 2>"$work/err" && grep -q "トークンの形式が違う" "$work/err"'
 blocked "そのときコマンドは実行しない" '[ -e "$marker" ]'
 
 # --set-token は端末から読むので、script で疑似端末を用意する。util-linux の script は -c でコマンドを受け取り、
@@ -143,6 +168,13 @@ set_token() {
 blocked "--set-token は 2 回貼り付けたトークンを保存しない" 'set_token "$token$token" && [ -e "$work/new/token.gpg" ]'
 blocked "--set-token は ops_ で始まらないトークンを保存しない" 'set_token "0.11111111-2222-3333-4444-555555555555.secret:a2V5==" && [ -e "$work/new/token.gpg" ]'
 check "--set-token は前後の空白を除き、署名の鍵に暗号化して保存する" 'set_token " $token " && [ "$(cat "$work/new/token.gpg")" = "enc:$token" ]'
+if [ "$(uname -s)" = Darwin ]; then
+  pty=(script -q /dev/null bash "$script" --set-token xai)
+else
+  pty=(script -qec "bash '$script' --set-token xai" /dev/null)
+fi
+check "--set-token <vault>は、vault専用のトークンとして保存し、端末のトークンを変えない" 'set_token "$vault_token" && [ "$(cat "$work/new/tokens/xai.gpg")" = "enc:$vault_token" ] && [ "$(cat "$work/new/token.gpg")" = "enc:$token" ]'
+check "--set-tokenも危ないvault名を拒む" '! env PATH="$work/bin:$PATH" OP_RUN_GPG_RECIPIENT=TESTKEY OP_RUN_TOKEN_FILE="$work/new/token.gpg" bash "$script" --set-token ../evil </dev/null 2>"$work/err" && grep -q "vault名に使えない文字" "$work/err"'
 
 if [ "$failures" -gt 0 ]; then
   printf '\n%s 件の問題があります\n' "$failures"
