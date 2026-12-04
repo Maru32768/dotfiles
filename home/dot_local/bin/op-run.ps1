@@ -42,10 +42,15 @@ function Test-Token([string]$Token) {
     return $Token -cmatch '^ops_eyJ[A-Za-z0-9_-]+=*$' -and -not $Token.Substring(4).Contains('ops_eyJ')
 }
 
-function Set-Token([string]$Token) {
-    # OP_RUN_GPG_RECIPIENT is for the tests
+# OP_RUN_GPG_RECIPIENT is for the tests
+function Get-Recipient {
     $recipient = if ($env:OP_RUN_GPG_RECIPIENT) { $env:OP_RUN_GPG_RECIPIENT } else { & git config --global user.signingkey }
     if (-not $recipient) { Stop-WithError 'git user.signingkey is not set (it is the GPG recipient)' }
+    return $recipient
+}
+
+function Set-Token([string]$Token) {
+    $recipient = Get-Recipient
     if (-not $Token) {
         $secure = Read-Host -AsSecureString 'Service account token (not shown; paste it once, then Enter)'
         $Token = [System.Net.NetworkCredential]::new('', $secure).Password
@@ -67,6 +72,8 @@ function New-Token([string]$Vaults) {
     $names = $Vaults.Split(',')
     # Check every name before signing in, so it does not stop halfway
     foreach ($name in $names) { Use-VaultToken $name -Set }
+    # A service account created without a recipient would be left in 1Password with its token thrown away
+    Get-Recipient | Out-Null
     $before = $env:OP_SERVICE_ACCOUNT_TOKEN
     Remove-Item Env:OP_SERVICE_ACCOUNT_TOKEN -ErrorAction SilentlyContinue
     $added = $false
