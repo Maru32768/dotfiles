@@ -50,6 +50,8 @@ rem exit /b inside a parenthesized block can lose its code, so these checks stay
 if "%1 %2"=="service-account create" >>"$work\op-log" echo create
 if "%1 %2"=="service-account create" if defined OP_SERVICE_ACCOUNT_TOKEN exit /b 5
 if "%1 %2"=="service-account create" if not "%3 %5 %7"=="%COMPUTERNAME%-xai xai:read_items sess" if not "%3 %5 %7"=="%COMPUTERNAME%-grok grok:read_items sess" exit /b 5
+rem grok gets another token, so a token stored for the wrong vault shows
+if "%1 %2"=="service-account create" if "%5"=="grok:read_items" echo ${vaultToken}g& exit /b 0
 if "%1 %2"=="service-account create" echo $vaultToken& exit /b 0
 findstr "^" >nul
 if not "%OP_SERVICE_ACCOUNT_TOKEN%"=="$token" if not "%OP_SERVICE_ACCOUNT_TOKEN%"=="$vaultToken" exit /b 1
@@ -265,7 +267,8 @@ try {
     $r = Invoke-Create 'xai,grok'
     Check '--create-token signs in once for several vaults and stores a token for each' (
         $r.Code -eq 0 -and $r.Log -ceq 'account add,signin,create,create,signout,account forget' -and
-        (Get-Content -LiteralPath (Join-Path $work 'created\tokens\grok.gpg') -Raw).Trim() -ceq $vaultToken)
+        (Get-Content -LiteralPath $created -Raw).Trim() -ceq $vaultToken -and
+        (Get-Content -LiteralPath (Join-Path $work 'created\tokens\grok.gpg') -Raw).Trim() -ceq "${vaultToken}g")
     $r = Invoke-Create 'xai,..\evil'
     Check '--create-token fails without signing in when one of the vault names is unsafe' ($r.Code -ne 0 -and $r.Log -eq '')
     $r = Invoke-Create '..\evil'
