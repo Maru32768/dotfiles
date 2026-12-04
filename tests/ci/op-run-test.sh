@@ -44,7 +44,7 @@ cat >"$work/bin/op" <<EOF
 [ -t 0 ] || cat >/dev/null
 # --create-tokenが本人のアカウントで使うコマンド。呼ばれた順に記録する
 case "\$1 \$2" in
-  "account list") printf '%s\n' "\${FAKE_ACCOUNTS:-[]}"; exit 0 ;;
+  "account list") [ -z "\${FAKE_LIST_FAIL:-}" ] || exit 1; printf '%s\n' "\${FAKE_ACCOUNTS-[]}"; exit 0 ;;
   "account add" | "account forget" | signout*) echo "\$*" >>"$work/op-log"; exit 0 ;;
   "signin --raw") echo "\$*" >>"$work/op-log"; echo "\${FAKE_SESSION-sess}"; exit 0 ;;
   "service-account create")
@@ -200,6 +200,10 @@ for name in '' $'xai\n../evil'; do
   check "--create-tokenは、空や改行を含むvault名を、opを呼ばずに拒む($(printf %q "$name"))" 'rm -f "$work/op-log"; ! env PATH="$work/bin:$PATH" OP_RUN_TOKEN_FILE="$work/created/token.gpg" bash "$script" --create-token "$name" </dev/null 2>"$work/err" && grep -q "vault名に使えない文字" "$work/err" && [ ! -e "$work/op-log" ]'
   check "空や改行を含むvault名は、そう伝えて失敗する($(printf %q "$name"))" '! run bash "$script" "$name" -- touch "$marker" 2>"$work/err" && grep -q "vault名に使えない文字" "$work/err" && [ ! -e "$marker" ]'
 done
+# --allで忘れると、前からあったアカウントまで忘れる
+check "--create-tokenは、アカウントの一覧を取れなければ、アカウントを足しも忘れもせずに止まる" 'rm -f "$work/op-log"; ! create FAKE_LIST_FAIL=1 2>/dev/null && [ ! -e "$work/op-log" ]'
+check "--create-tokenは、空のアカウントの一覧をアカウント無しと数える" 'rm -f "$work/op-log"; create FAKE_ACCOUNTS= && grep -q "^account add" "$work/op-log"'
+check "--create-tokenは、サインインがセッションを返さなければ、サービスアカウントを作らずに止まる" 'rm -f "$work/op-log"; ! create FAKE_SESSION= 2>/dev/null && ! grep -q "^service-account" "$work/op-log" && grep -q "^account forget" "$work/op-log"'
 check "--create-tokenも危ないvault名を拒み、opを呼ばない" 'rm -f "$work/op-log"; ! env PATH="$work/bin:$PATH" OP_RUN_TOKEN_FILE="$work/created/token.gpg" bash "$script" --create-token ../evil </dev/null 2>"$work/err" && grep -q "vault名に使えない文字" "$work/err" && [ ! -e "$work/op-log" ]'
 check "--set-tokenも危ないvault名を拒む" '! env PATH="$work/bin:$PATH" OP_RUN_GPG_RECIPIENT=TESTKEY OP_RUN_TOKEN_FILE="$work/new/token.gpg" bash "$script" --set-token ../evil </dev/null 2>"$work/err" && grep -q "vault名に使えない文字" "$work/err"'
 

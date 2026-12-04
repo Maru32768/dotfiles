@@ -36,6 +36,7 @@ if defined FAKE_TOKEN (echo %FAKE_TOKEN%) else (type "%~3")
 Set-Content -LiteralPath (Join-Path $bin 'op.cmd') -Encoding Ascii -Value @"
 @echo off
 rem The commands --create-token runs with your own account, recorded in order. They prompt on the console, so they do not read the standard input
+if "%1 %2"=="account list" if defined FAKE_LIST_FAIL exit /b 1
 if "%1 %2"=="account list" (if defined FAKE_ACCOUNTS (type "%FAKE_ACCOUNTS%") else (echo []))& exit /b 0
 if "%1 %2"=="account add" >>"$work\op-log" echo account add& exit /b 0
 if "%1 %2"=="account forget" >>"$work\op-log" echo account forget& exit /b 0
@@ -263,6 +264,16 @@ try {
     Check '--create-token refuses a vault name unsafe as a path, without calling op' ($r.Code -ne 0 -and $r.Log -eq '')
     $r = Invoke-Create ''
     Check '--create-token refuses an empty vault name, without calling op' ($r.Code -ne 0 -and $r.Log -eq '')
+    # Forgetting with --all would also forget an account that was there before
+    $env:FAKE_LIST_FAIL = '1'
+    $r = Invoke-Create
+    Remove-Item Env:FAKE_LIST_FAIL
+    Check '--create-token stops without adding or forgetting any account when it cannot list them' ($r.Code -ne 0 -and $r.Log -eq '')
+    $env:FAKE_ACCOUNTS = Join-Path $work 'empty.json'
+    Set-Content -LiteralPath $env:FAKE_ACCOUNTS -Value ''
+    $r = Invoke-Create
+    Remove-Item Env:FAKE_ACCOUNTS
+    Check '--create-token counts an empty account list as no account' ($r.Code -eq 0 -and $r.Log -ceq 'account add,signin,create,signout,account forget')
     Remove-Item Env:OP_SERVICE_ACCOUNT_TOKEN, Env:OP_RUN_GPG_RECIPIENT
 } finally {
     $env:Path = $savedPath

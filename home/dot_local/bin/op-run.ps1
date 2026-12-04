@@ -72,8 +72,11 @@ function New-Token([string]$Vaults) {
     $added = $false
     $session = $null
     try {
-        $accounts = @((& op account list --format json) -join "`n" | ConvertFrom-Json | ForEach-Object { $_ })
-        if ($LASTEXITCODE -ne 0 -or $accounts.Count -eq 0) {
+        # Adding one without the list would make forget --all also forget an account that was there before
+        $listed = (& op account list --format json) -join "`n"
+        if ($LASTEXITCODE -ne 0) { Stop-WithError 'could not list the 1Password accounts' }
+        $accounts = @(if ($listed.Trim()) { $listed | ConvertFrom-Json | ForEach-Object { $_ } })
+        if ($accounts.Count -eq 0) {
             $added = $true
             & op account add
             if ($LASTEXITCODE -ne 0) { Stop-WithError 'could not add the 1Password account' }
