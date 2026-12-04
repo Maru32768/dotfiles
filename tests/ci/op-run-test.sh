@@ -196,6 +196,10 @@ check "--create-tokenは、サービスアカウントを作れなくてもサ�
 rm -rf "$work/created" "$work/op-log"
 check "--create-tokenは、複数のvaultでも1回だけサインインし、vaultごとにトークンを保存する" 'env PATH="$work/bin:$PATH" OP_RUN_GPG_RECIPIENT=TESTKEY OP_RUN_TOKEN_FILE="$work/created/token.gpg" bash "$script" --create-token xai,grok </dev/null && [ "$(cat "$work/created/tokens/xai.gpg")" = "enc:$vault_token" ] && [ "$(cat "$work/created/tokens/grok.gpg")" = "enc:$vault_token" ] && [ "$(grep -c "^signin" "$work/op-log")" = 1 ] && [ "$(grep -c "^service-account create" "$work/op-log")" = 2 ]'
 check "--create-tokenは、危ないvault名が1つでもあれば、サインインせずに失敗する" 'rm -f "$work/op-log"; ! env PATH="$work/bin:$PATH" OP_RUN_TOKEN_FILE="$work/created/token.gpg" bash "$script" --create-token xai,../evil </dev/null 2>/dev/null && [ ! -e "$work/op-log" ]'
+for name in '' $'xai\n../evil'; do
+  check "--create-tokenは、空や改行を含むvault名を、opを呼ばずに拒む($(printf %q "$name"))" 'rm -f "$work/op-log"; ! env PATH="$work/bin:$PATH" OP_RUN_TOKEN_FILE="$work/created/token.gpg" bash "$script" --create-token "$name" </dev/null 2>"$work/err" && grep -q "vault名に使えない文字" "$work/err" && [ ! -e "$work/op-log" ]'
+  check "空や改行を含むvault名は、そう伝えて失敗する($(printf %q "$name"))" '! run bash "$script" "$name" -- touch "$marker" 2>"$work/err" && grep -q "vault名に使えない文字" "$work/err" && [ ! -e "$marker" ]'
+done
 check "--create-tokenも危ないvault名を拒み、opを呼ばない" 'rm -f "$work/op-log"; ! env PATH="$work/bin:$PATH" OP_RUN_TOKEN_FILE="$work/created/token.gpg" bash "$script" --create-token ../evil </dev/null 2>"$work/err" && grep -q "vault名に使えない文字" "$work/err" && [ ! -e "$work/op-log" ]'
 check "--set-tokenも危ないvault名を拒む" '! env PATH="$work/bin:$PATH" OP_RUN_GPG_RECIPIENT=TESTKEY OP_RUN_TOKEN_FILE="$work/new/token.gpg" bash "$script" --set-token ../evil </dev/null 2>"$work/err" && grep -q "vault名に使えない文字" "$work/err"'
 

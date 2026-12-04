@@ -261,6 +261,8 @@ try {
     Check '--create-token fails without signing in when one of the vault names is unsafe' ($r.Code -ne 0 -and $r.Log -eq '')
     $r = Invoke-Create '..\evil'
     Check '--create-token refuses a vault name unsafe as a path, without calling op' ($r.Code -ne 0 -and $r.Log -eq '')
+    $r = Invoke-Create ''
+    Check '--create-token refuses an empty vault name, without calling op' ($r.Code -ne 0 -and $r.Log -eq '')
     Remove-Item Env:OP_SERVICE_ACCOUNT_TOKEN, Env:OP_RUN_GPG_RECIPIENT
 } finally {
     $env:Path = $savedPath

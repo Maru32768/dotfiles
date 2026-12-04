@@ -65,7 +65,8 @@ store_token() {
 # 前からあったアカウントは残し、このために足したものは忘れる
 create_token() (
   local vault vaults recipient added="" session="" token
-  [[ "$1" != *, ]] || die "vault名に使えない文字がある: $1"
+  # read -raは空の文字列から空の配列を作り、改行の後ろを読まないので、名前の検査をすり抜ける
+  [[ -n "$1" && "$1" != *, && "$1" != *$'\n'* ]] || die "vault名に使えない文字がある: $1"
   IFS=, read -ra vaults <<<"$1"
   # 途中で止まらないよう、サインインの前にすべての名前を確かめる
   for vault in "${vaults[@]}"; do (use_vault_token "$vault"); done
@@ -131,7 +132,7 @@ to_secrets() {
 # vault ごとにトークンを選ぶので、トークンの選択から取得までをサブシェルで閉じる
 vault_secrets() {
   local vault part all="" vaults
-  [[ "$1" != *, ]] || die "vault名に使えない文字がある: $1"
+  [[ -n "$1" && "$1" != *, && "$1" != *$'\n'* ]] || die "vault名に使えない文字がある: $1"
   IFS=, read -ra vaults <<<"$1"
   for vault in "${vaults[@]}"; do
     part="$(use_vault_token "$vault" && token="$(read_token)" && items="$(vault_items "$token" "$vault")" && to_secrets "$items")" || exit 1
