@@ -161,9 +161,11 @@ function Get-AllSecret([string]$Vaults) {
 }
 
 if ($args.Count -eq 0) { Show-Usage }
+# PowerShell itself parses a,b as an array, which [string] would join with a space
+$vaultArg = if ($args.Count -gt 1) { @($args[1]) -join ',' }
 if ($args[0] -eq '--create-token') {
     if ($args.Count -ne 2) { Show-Usage }
-    New-Token $args[1]
+    New-Token $vaultArg
     exit 0
 }
 if ($args[0] -eq '--set-token') {
@@ -174,12 +176,12 @@ if ($args[0] -eq '--set-token') {
 }
 if ($args[0] -eq '--list') {
     if ($args.Count -ne 2) { Show-Usage }
-    Get-AllSecret $args[1] | ForEach-Object { $_.key } | Sort-Object
+    Get-AllSecret $vaultArg | ForEach-Object { $_.key } | Sort-Object
     exit 0
 }
 if ($args[0] -like '-*') { Show-Usage }
 
-$vault = $args[0]
+$vault = @($args[0]) -join ','
 $rest = @($args | Select-Object -Skip 1)
 if ($rest.Count -gt 0 -and $rest[0] -eq '--') { $rest = @($rest | Select-Object -Skip 1) }
 if ($rest.Count -eq 0) { Show-Usage }

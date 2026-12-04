@@ -142,6 +142,11 @@ try {
     # noodlemap is read with its own token and lattice with the token of the machine
     $r = Invoke-OpRun @('noodlemap,lattice', '--', 'pwsh', '-NoProfile', '-Command', 'Write-Output "$env:CLOUDFLARE_API_TOKEN|$env:LATTICE"')
     Check 'comma-separated vaults are each read with their own token' ($r.Output -ceq 'cf value|l')
+    # Typed in PowerShell, noodlemap,lattice reaches the script as an array, not as one string
+    $listed = (& $script --list noodlemap,lattice 2>$null) -join ','
+    Check 'run in the caller process, a comma-separated list of vaults works for --list' ($listed -ceq 'CLOUDFLARE_API_TOKEN,EMPTY_EXTRA,LATTICE,MULTI')
+    $listed = (& $script noodlemap,lattice -- pwsh -NoProfile -Command 'Write-Output "$env:CLOUDFLARE_API_TOKEN|$env:LATTICE"' 2>$null) -join ','
+    Check 'run in the caller process, a comma-separated list of vaults works for a command' ($listed -ceq 'cf value|l')
     $r = Invoke-OpRun @('--list', 'lattice,noodlemap')
     Check '--list accepts several vaults' ($r.Output -ceq "CLOUDFLARE_API_TOKEN`nEMPTY_EXTRA`nLATTICE`nMULTI")
     Remove-Item -LiteralPath $marker -ErrorAction SilentlyContinue
