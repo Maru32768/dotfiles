@@ -4,7 +4,7 @@ APIキーやトークンは、1Passwordのvaultに置く。使うときは`op-ru
 
 | もの | 置き場所 |
 |---|---|
-| APIキーの値 | 1Password。リポジトリごとにvaultを分ける(`lattice`、`commandlib`、`noodlemap`) |
+| APIキーの値 | 1Password。リポジトリや用途ごとにvaultを分ける。今あるvaultとその中身は`home/dot_claude/rules/secrets.md`に書く |
 | サービスアカウントのトークン | 端末のトークンは`~/.config/op-run/token.gpg`、vault専用のトークンは`~/.config/op-run/tokens/<vault名>.gpg`。自分のGPG鍵で暗号化する。リポジトリには入れない |
 | `op`(CLI) | mise(`aqua:1password/cli`、`mise.lock`で固定) |
 | `op-run` | chezmoiが`~/.local/bin`に置く。Linuxはbash(`op-run`)、WindowsはPowerShell(`op-run.cmd`と`op-run.ps1`) |
@@ -23,7 +23,7 @@ op-run noodlemap -- terraform plan
 
 渡す変数の名前だけを確かめるには`op-run --list noodlemap`を使う。値は表示しない。トークンは実行と同じ規則で選ぶ。
 
-複数のvaultを使うコマンドには、vault名をカンマで区切って渡す(`op-run jev,cadence -- <コマンド>`、`op-run --list jev,cadence`)。トークンはvaultごとに上の規則で選ぶ。同じタイトルのアイテムが複数のvaultにあれば、`op-run`は何も実行せずに失敗する。
+複数のvaultを使うコマンドには、vault名をカンマで区切って渡す(`op-run noodlemap,cloudflare -- <コマンド>`、`op-run --list noodlemap,cloudflare`)。トークンはvaultごとに上の規則で選ぶ。同じタイトルのアイテムが複数のvaultにあれば、`op-run`は何も実行せずに失敗する。
 
 vault名はトークンのファイル名になるので、英数字と`.`、`_`、`-`だけにし、先頭は英数字か`_`にする。ほかの名前(`..`や`/`を含むものなど)は、vault専用のトークンが無くても`op-run`が拒む。
 
@@ -35,8 +35,8 @@ vault名はトークンのファイル名になるので、英数字と`.`、`_`
 
 ```toml
 [tasks.op]
-description = "Run a task with the keys of the 1Password vault commandlib"
-run = "op-run commandlib -- mise run"
+description = "Run a task with the keys of the 1Password vault cadence"
+run = "op-run cadence -- mise run"
 ```
 
 ```bash
