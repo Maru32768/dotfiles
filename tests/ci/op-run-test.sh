@@ -45,7 +45,8 @@ cat >"$work/bin/op" <<EOF
 # --create-tokenが本人のアカウントで使うコマンド。呼ばれた順に記録する
 case "\$1 \$2" in
   "account list") [ -z "\${FAKE_LIST_FAIL:-}" ] || exit 1; printf '%s\n' "\${FAKE_ACCOUNTS-[]}"; exit 0 ;;
-  "account add" | "account forget" | signout*) echo "\$*" >>"$work/op-log"; exit 0 ;;
+  # 本人のアカウントのコマンドは、サービスアカウントのトークンがあると記録せずに失敗する
+  "account add" | "account forget" | signout*) [ -z "\${OP_SERVICE_ACCOUNT_TOKEN:-}" ] || exit 5; echo "\$*" >>"$work/op-log"; exit 0 ;;
   "signin --raw") echo "\$*" >>"$work/op-log"; echo "\${FAKE_SESSION-sess}"; exit 0 ;;
   "service-account create")
     echo "\$*" >>"$work/op-log"

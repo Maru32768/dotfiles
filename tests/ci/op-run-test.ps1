@@ -39,6 +39,9 @@ rem The commands --create-token runs with your own account, recorded in order. T
 if "%1 %2"=="account list" if defined FAKE_LIST_FAIL exit /b 1
 if "%1 %2"=="account list" (if defined FAKE_ACCOUNTS (type "%FAKE_ACCOUNTS%") else (echo []))& exit /b 0
 if "%1 %2"=="account add" >>"$work\op-log" echo account add& exit /b 0
+rem Signing out and forgetting fail without a record while a service account token is set
+if "%1 %2"=="account forget" if defined OP_SERVICE_ACCOUNT_TOKEN exit /b 5
+if "%1"=="signout" if defined OP_SERVICE_ACCOUNT_TOKEN exit /b 5
 if "%1 %2"=="account forget" >>"$work\op-log" echo account forget& exit /b 0
 if "%1"=="signout" >>"$work\op-log" echo signout& exit /b 0
 if "%1 %2"=="signin --raw" (

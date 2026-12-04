@@ -97,11 +97,12 @@ function New-Token([string]$Vaults) {
             Set-Token $token
         }
     } finally {
-        if ($null -ne $before) { $env:OP_SERVICE_ACCOUNT_TOKEN = $before }
         # Windows PowerShell 5.1 turns stderr of a native command into a terminating error,
         # which would skip the rest of the cleanup
         if ($session) { try { & op signout --session $session 2>&1 | Out-Null } catch { } }
         if ($added) { try { & op account forget --all 2>&1 | Out-Null } catch { } }
+        # Last, so that op does not see the token while it signs out
+        if ($null -ne $before) { $env:OP_SERVICE_ACCOUNT_TOKEN = $before }
     }
 }
 
