@@ -9,7 +9,7 @@
 #   op-run <vault>[,<vault>...] [--] <command> [args...]
 #   op-run --list <vault>[,<vault>...]     prints only the names of the variables, never the values
 #   op-run --set-token [vault]  reads the token and stores it encrypted with GPG (with a vault, for that vault only)
-#   op-run --create-token <vault>  signs in to your own account, creates a service account that reads only that vault, and stores its token
+#   op-run --create-token <vault>[,<vault>...]  signs in to your own account once and, for each vault, creates a service account that reads only it and stores its token
 $ErrorActionPreference = 'Stop'
 
 $TokenFile = if ($env:OP_RUN_TOKEN_FILE) { $env:OP_RUN_TOKEN_FILE } else { Join-Path $HOME '.config\op-run\token.gpg' }
@@ -62,7 +62,11 @@ function Set-Token([string]$Token) {
 
 # Your own account reaches every vault, so it is signed in only while the service account is created.
 # An account that was there before stays; one added for this is forgotten.
-function New-Token([string]$Vault) {
+function New-Token([string]$Vaults) {
+    if ($Vaults.EndsWith(',')) { Stop-WithError "the vault name has characters that are not allowed: $Vaults" }
+    $names = $Vaults.Split(',')
+    # Check every name before signing in, so it does not stop halfway
+    foreach ($name in $names) { Use-VaultToken $name -Set }
     $before = $env:OP_SERVICE_ACCOUNT_TOKEN
     Remove-Item Env:OP_SERVICE_ACCOUNT_TOKEN -ErrorAction SilentlyContinue
     $added = $false
@@ -76,9 +80,12 @@ function New-Token([string]$Vault) {
         }
         $session = (& op signin --raw) -join ''
         if ($LASTEXITCODE -ne 0 -or -not $session) { Stop-WithError 'could not sign in to 1Password' }
-        $token = ($null | & op service-account create "$env:COMPUTERNAME-$Vault" --vault "${Vault}:read_items" --session $session --raw) -join ''
-        if ($LASTEXITCODE -ne 0 -or -not $token) { Stop-WithError 'could not create the service account' }
-        Set-Token $token
+        foreach ($name in $names) {
+            $token = ($null | & op service-account create "$env:COMPUTERNAME-$name" --vault "${name}:read_items" --session $session --raw) -join ''
+            if ($LASTEXITCODE -ne 0 -or -not $token) { Stop-WithError "could not create the service account for $name" }
+            Use-VaultToken $name -Set
+            Set-Token $token
+        }
     } finally {
         if ($session) { & op signout --session $session 2>&1 | Out-Null }
         if ($added) { & op account forget --all 2>&1 | Out-Null }
@@ -153,7 +160,6 @@ function Get-AllSecret([string]$Vaults) {
 if ($args.Count -eq 0) { Show-Usage }
 if ($args[0] -eq '--create-token') {
     if ($args.Count -ne 2) { Show-Usage }
-    Use-VaultToken $args[1] -Set
     New-Token $args[1]
     exit 0
 }

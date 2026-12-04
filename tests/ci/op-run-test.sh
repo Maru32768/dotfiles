@@ -49,7 +49,7 @@ case "\$1 \$2" in
   "signin --raw") echo "\$*" >>"$work/op-log"; echo "\${FAKE_SESSION-sess}"; exit 0 ;;
   "service-account create")
     echo "\$*" >>"$work/op-log"
-    [ -z "\${OP_SERVICE_ACCOUNT_TOKEN:-}" ] && [ "\$*" = "service-account create \$(hostname)-xai --vault xai:read_items --session sess --raw" ] || exit 5
+    [ -z "\${OP_SERVICE_ACCOUNT_TOKEN:-}" ] && [ "\$3 \$4 \$6 \$7 \$8" = "\$(hostname)-\${5%:read_items} --vault --session sess --raw" ] || exit 5
     echo "$vault_token"; exit 0 ;;
 esac
 case "\${OP_SERVICE_ACCOUNT_TOKEN:-}" in "$token" | "$vault_token") ;; *) echo "bad token" >&2; exit 1 ;; esac
@@ -193,6 +193,9 @@ check "--create-tokenは、前からあったアカウントを忘れない" 'cr
 rm -f "$work/op-log"
 rm -rf "$work/created"
 check "--create-tokenは、サービスアカウントを作れなくてもサインアウトして忘れ、何も保存しない" '! create FAKE_SESSION=other && [ ! -e "$work/created/tokens/xai.gpg" ] && grep -q "^signout" "$work/op-log" && grep -q "^account forget" "$work/op-log"'
+rm -rf "$work/created" "$work/op-log"
+check "--create-tokenは、複数のvaultでも1回だけサインインし、vaultごとにトークンを保存する" 'env PATH="$work/bin:$PATH" OP_RUN_GPG_RECIPIENT=TESTKEY OP_RUN_TOKEN_FILE="$work/created/token.gpg" bash "$script" --create-token xai,grok </dev/null && [ "$(cat "$work/created/tokens/xai.gpg")" = "enc:$vault_token" ] && [ "$(cat "$work/created/tokens/grok.gpg")" = "enc:$vault_token" ] && [ "$(grep -c "^signin" "$work/op-log")" = 1 ] && [ "$(grep -c "^service-account create" "$work/op-log")" = 2 ]'
+check "--create-tokenは、危ないvault名が1つでもあれば、サインインせずに失敗する" 'rm -f "$work/op-log"; ! env PATH="$work/bin:$PATH" OP_RUN_TOKEN_FILE="$work/created/token.gpg" bash "$script" --create-token xai,../evil </dev/null 2>/dev/null && [ ! -e "$work/op-log" ]'
 check "--create-tokenも危ないvault名を拒み、opを呼ばない" 'rm -f "$work/op-log"; ! env PATH="$work/bin:$PATH" OP_RUN_TOKEN_FILE="$work/created/token.gpg" bash "$script" --create-token ../evil </dev/null 2>"$work/err" && grep -q "vault名に使えない文字" "$work/err" && [ ! -e "$work/op-log" ]'
 check "--set-tokenも危ないvault名を拒む" '! env PATH="$work/bin:$PATH" OP_RUN_GPG_RECIPIENT=TESTKEY OP_RUN_TOKEN_FILE="$work/new/token.gpg" bash "$script" --set-token ../evil </dev/null 2>"$work/err" && grep -q "vault名に使えない文字" "$work/err"'
 

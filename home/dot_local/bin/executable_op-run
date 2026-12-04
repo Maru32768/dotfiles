@@ -8,7 +8,7 @@
 #   op-run <vault 名>[,<vault 名>...] [--] <コマンド> [引数...]
 #   op-run --list <vault 名>[,<vault 名>...]   渡す環境変数の名前だけを表示する (値は出さない)
 #   op-run --set-token [vault 名]  トークンを入力し、GPG で暗号化して保存する (vault名を付けると、そのvault専用)
-#   op-run --create-token <vault 名>  本人のアカウントでサインインし、そのvaultだけを読めるサービスアカウントを作って保存する
+#   op-run --create-token <vault 名>[,<vault 名>...]  本人のアカウントで1回サインインし、vaultごとに、そのvaultだけを読めるサービスアカウントを作って保存する
 set -euo pipefail
 
 token_file="${OP_RUN_TOKEN_FILE:-$HOME/.config/op-run/token.gpg}"
@@ -64,7 +64,11 @@ store_token() {
 # 本人のアカウントはすべてのvaultに届くので、サインインはサービスアカウントを作る間だけにする。
 # 前からあったアカウントは残し、このために足したものは忘れる
 create_token() (
-  local vault="$1" recipient added="" session="" token
+  local vault vaults recipient added="" session="" token
+  [[ "$1" != *, ]] || die "vault名に使えない文字がある: $1"
+  IFS=, read -ra vaults <<<"$1"
+  # 途中で止まらないよう、サインインの前にすべての名前を確かめる
+  for vault in "${vaults[@]}"; do (use_vault_token "$vault"); done
   recipient="$(gpg_recipient)"
   unset OP_SERVICE_ACCOUNT_TOKEN
   trap '[ -z "$session" ] || op signout --session "$session" >/dev/null 2>&1; [ -z "$added" ] || op account forget --all >/dev/null 2>&1; true' EXIT
@@ -73,9 +77,12 @@ create_token() (
     op account add || die "1Passwordのアカウントを追加できない"
   fi
   session="$(op signin --raw)" || die "1Passwordにサインインできない"
-  token="$(op service-account create "$(hostname)-$vault" --vault "$vault:read_items" --session "$session" --raw </dev/null)" ||
-    die "サービスアカウントを作れない"
-  store_token "$(tr -d ' \t\r\n' <<<"$token")" "$recipient"
+  for vault in "${vaults[@]}"; do
+    token="$(op service-account create "$(hostname)-$vault" --vault "$vault:read_items" --session "$session" --raw </dev/null)" ||
+      die "vault ${vault}のサービスアカウントを作れない"
+    use_vault_token "$vault" set
+    store_token "$(tr -d ' \t\r\n' <<<"$token")" "$recipient"
+  done
 )
 
 # 復号したトークンを出力する。キャッシュが切れていれば gpg がパスフレーズを求める
@@ -146,7 +153,6 @@ case "$1" in
     ;;
   --create-token)
     [ "$#" -eq 2 ] || usage
-    use_vault_token "$2" set
     create_token "$2"
     exit 0
     ;;
