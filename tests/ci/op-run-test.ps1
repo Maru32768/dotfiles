@@ -273,6 +273,16 @@ try {
     Check '--create-token fails without signing in when one of the vault names is unsafe' ($r.Code -ne 0 -and $r.Log -eq '')
     $r = Invoke-Create '..\evil'
     Check '--create-token refuses a vault name unsafe as a path, without calling op' ($r.Code -ne 0 -and $r.Log -eq '')
+    # Without a recipient, a service account created first would be left in 1Password with its token thrown away
+    $noGit = Join-Path $work 'nogit'
+    New-Item -ItemType Directory -Force -Path $noGit | Out-Null
+    Set-Content -LiteralPath (Join-Path $noGit 'git.cmd') -Encoding Ascii -Value "@exit /b 1"
+    $env:Path = "$noGit;$env:Path"
+    Remove-Item Env:OP_RUN_GPG_RECIPIENT
+    $r = Invoke-Create
+    $env:Path = $env:Path.Substring($noGit.Length + 1)
+    $env:OP_RUN_GPG_RECIPIENT = 'TESTKEY'
+    Check '--create-token stops without calling op when there is no GPG recipient' ($r.Code -ne 0 -and $r.Log -eq '')
     $r = Invoke-Create ''
     Check '--create-token refuses an empty vault name, without calling op' ($r.Code -ne 0 -and $r.Log -eq '')
     # Forgetting with --all would also forget an account that was there before
