@@ -57,6 +57,9 @@ printf '%s' "\$OP_SERVICE_ACCOUNT_TOKEN" >"$work/used-token"
 case "\$1 \$2" in
   "vault list") cat "\${FAKE_VAULTS:-$work/vaults.json}" ;;
   "item list")
+    # noodlemapはvault専用のトークンで、ほかは端末のトークンで読む。違うトークンでは読めない
+    want="$token"; [ "\$4" != v-noodlemap ] || want="$vault_token"
+    [ "\$OP_SERVICE_ACCOUNT_TOKEN" = "\$want" ] || { echo "wrong token for \$4" >&2; exit 1; }
     printf '%s' "\$4" >"$work/requested-vault"
     jq -s 'map({id, title})' "$work/items/\$4"/*.json ;;
   "item get") [ "\$3" != broken ] || exit 1; cat "$work/items/\$5/\$3.json" ;;

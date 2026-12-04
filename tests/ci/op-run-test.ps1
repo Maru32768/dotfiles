@@ -55,6 +55,9 @@ findstr "^" >nul
 if not "%OP_SERVICE_ACCOUNT_TOKEN%"=="$token" if not "%OP_SERVICE_ACCOUNT_TOKEN%"=="$vaultToken" exit /b 1
 >"$work\used-token" echo %OP_SERVICE_ACCOUNT_TOKEN%
 if "%1 %2"=="vault list" type "%FAKE_VAULTS%" & exit /b 0
+rem v-noodlemap is read with the token of the vault, the others with the token of the machine
+if "%1 %2"=="item list" if "%4"=="v-noodlemap" if not "%OP_SERVICE_ACCOUNT_TOKEN%"=="$vaultToken" exit /b 1
+if "%1 %2"=="item list" if not "%4"=="v-noodlemap" if not "%OP_SERVICE_ACCOUNT_TOKEN%"=="$token" exit /b 1
 if "%1 %2"=="item list" (
   >"$work\requested-vault" echo %4
   type "$work\items\%4\list.json"
