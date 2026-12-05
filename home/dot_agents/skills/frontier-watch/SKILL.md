@@ -48,7 +48,7 @@ X Searchは、取得した投稿1,000件で$5、プロフィール1,000件で$10
 
 ## 4. 改善案にする
 
-今の設定と照らし合わせる。見るのは`~/dotfiles`の`home/.agent-instructions.md`(CLAUDE.mdとAGENTS.mdの共通の指示)、`home/dot_claude/rules/`、`home/dot_agents/skills/`と`home/dot_claude/skills/`、`home/.claude-settings.json`(プラグイン、フック)、`home/.chezmoidata/skills.toml`、`provision/agent/`と`provision/research/`(隔離)、`~/.claude/pstack-models.md`。案ごとに、何をどのファイルでどう変えるか、出典(投稿やコミットのURL)、今の設定のどこと食い違うか、を書く。今の設定で既にできていることは、案にせず｢既にある｣と書く。案は実装しない。
+今の設定と照らし合わせる。見るのは`~/dotfiles`の`home/.agent-instructions.md`(CLAUDE.mdとAGENTS.mdの共通の指示)、`home/dot_claude/rules/`、`home/dot_agents/skills/`と`home/dot_claude/skills/`、`home/.claude-settings.json`(プラグイン、フック)と`home/.codex-config.toml`、`home/.chezmoidata/skills.toml`、`provision/agent/`と`provision/research/`(隔離)、`~/.claude/pstack-models.md`。案ごとに、何をどのファイルでどう変えるか、出典(投稿やコミットのURL)、今の設定のどこと食い違うか、を書く。今の設定で既にできていることは、案にせず｢既にある｣と書く。案は実装しない。
 
 ## 5. 書いて返す
 
