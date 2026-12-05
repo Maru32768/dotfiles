@@ -4,7 +4,7 @@ Xのアカウントは2026-12-05にX Searchで確かめた。ブログのURLは�
 
 | 人 | 見る場所 | 追う理由 |
 |---|---|---|
-| Lauren Tan (poteto) | X `@poteto`、GitHub `poteto/pstack` | 使っているpstackの作者。スキルと原則の差分が考えの変化を一番正確に示す。今はSpaceXSIでGrokのBotを作っている |
+| Lauren Tan (poteto) | X `@poteto` | 使っているpstackの作者。今はSpaceXSIでGrokのBotを作っている。入れているpstackは本人のリポジトリではなく移植(`michael-denyer/pstack-claude`)で、本人の公開のリポジトリは見つかっていない |
 | Matt Pocock | https://www.mattpocock.com/ 、X `@mattpocockuk`、GitHub `mattpocock/skills` | 使っているmattpocock-skillsの作者 |
 | kaito | X `@cu30rry_` | 日本のテックリード。pstack、Devin、Cursor、Claude Codeなどでコーディングエージェントを使って開発している |
 | Boris Cherny | X `@bcherny` | AnthropicでClaudeを作っている。Claude Codeの作者。公式の使い方と、これから入る機能の方向 |
