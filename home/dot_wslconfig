@@ -2,3 +2,6 @@
 swap=4GB
 memory=16GB
 processors=8
+
+[experimental]
+autoMemoryReclaim=gradual
