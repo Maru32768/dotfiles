@@ -37,6 +37,13 @@ wf state <run_id> LANDED
 wf report --since 30
 ```
 
+## エージェントの自律操作範囲と人間承認の境界
+
+| 区分 | 操作 | 扱い |
+|---|---|---|
+| エージェント自律実行 | `wf init`→`wf gate`→`wf check`→`wf state <id> LANDED`、再開時の`wf status`、摩擦記録の`wf friction`、振り返りの`wf report` | スライスの着手〜着地と振り返りでエージェントが自律実行する |
+| 人間承認が必須(独断禁止) | `exit 3`(`WAITING_HUMAN`)からの`wf state <id> RUNNING`によるリセット、`exit 4`時の`wf gate --approve-acceptance-change` | エージェントが独断で実行せず、必ず止まって人間に確認を取る |
+
 ## `.wf/gates.json`の書き方
 
 ```json
