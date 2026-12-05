@@ -452,23 +452,51 @@ function cmdInit(cwd: string, flags: Record<string, string[]>, asJson: boolean):
   }
 }
 
-function runShellOrExec(cmd: string[], cwd: string, artDir: string): { rc: number; stdout: string; stderr: string; durationMs: number } {
+const MAX_CONSECUTIVE_ENV_BLOCKED = 5;
+
+function gateTimeoutMs(): number {
+  const raw = Number.parseInt(process.env.WF_GATE_TIMEOUT_MS || "", 10);
+  return Number.isFinite(raw) && raw > 0 ? raw : 600_000;
+}
+
+function runShellOrExec(
+  cmd: string[],
+  cwd: string,
+  artDir: string,
+): { rc: number; stdout: string; stderr: string; durationMs: number; spawnErrorCode: string | null } {
   const expanded = cmd.map((part) => part.replaceAll("{artifacts_dir}", artDir));
+  const opts = { cwd, encoding: "utf8" as const, timeout: gateTimeoutMs(), maxBuffer: 64 * 1024 * 1024 };
   const t0 = Date.now();
   const res =
     expanded.length === 1
-      ? spawnSync(expanded[0], { cwd, shell: true, encoding: "utf8", timeout: 600_000 })
-      : spawnSync(expanded[0], expanded.slice(1), { cwd, shell: false, encoding: "utf8", timeout: 600_000 });
+      ? spawnSync(expanded[0], { ...opts, shell: true })
+      : spawnSync(expanded[0], expanded.slice(1), { ...opts, shell: false });
   const durationMs = Date.now() - t0;
-  const rc = res.error ? 127 : (res.status ?? 1);
+  const errCode = (res.error as NodeJS.ErrnoException | undefined)?.code ?? null;
+  let rc: number;
+  if (res.error) {
+    rc = errCode === "ENOENT" || errCode === "EACCES" ? 127 : 124;
+  } else {
+    rc = res.status ?? 1;
+  }
   const stderr = (res.stderr ?? "") + (res.error ? `\n${res.error.message}` : "");
-  return { rc, stdout: res.stdout ?? "", stderr, durationMs };
+  return { rc, stdout: res.stdout ?? "", stderr, durationMs, spawnErrorCode: errCode };
 }
 
-function classifyFailure(rc: number, combinedOutput: string, envBlockedCodes?: number[]): "ENV_BLOCKED" | "TEST_FAILED" {
+function classifyFailure(
+  rc: number,
+  stderr: string,
+  spawnErrorCode: string | null,
+  envBlockedCodes?: number[],
+): "ENV_BLOCKED" | "TEST_FAILED" {
+  // Timeouts and buffer overflows are real gate failures that must consume retries
+  if (spawnErrorCode && spawnErrorCode !== "ENOENT" && spawnErrorCode !== "EACCES") {
+    return "TEST_FAILED";
+  }
   if (envBlockedCodes?.includes(rc)) return "ENV_BLOCKED";
   if (rc === 126 || rc === 127) return "ENV_BLOCKED";
-  if (ENV_BLOCKED_RE.test(combinedOutput)) return "ENV_BLOCKED";
+  const stderrTail = stderr.split(/\r?\n/).slice(-20).join("\n");
+  if (ENV_BLOCKED_RE.test(stderrTail)) return "ENV_BLOCKED";
   return "TEST_FAILED";
 }
 
@@ -605,7 +633,7 @@ function cmdGate(cwd: string, flags: Record<string, string[]>, bools: Set<string
           outcome = "PASS";
         }
       } else {
-        const cls = classifyFailure(exec.rc, `${exec.stdout}\n${exec.stderr}`, g.envBlockedExitCodes);
+        const cls = classifyFailure(exec.rc, exec.stderr, exec.spawnErrorCode, g.envBlockedExitCodes);
         outcome = cls;
         if (cls === "ENV_BLOCKED") anyEnvBlocked = true;
         else anyTestFailed = true;
@@ -654,9 +682,27 @@ function cmdGate(cwd: string, flags: Record<string, string[]>, bools: Set<string
     let frictionHint: string | null = null;
 
     if (anyEnvBlocked && !anyTestFailed) {
-      // ENV_BLOCKED does NOT consume retry budget
-      nextStatus = "BLOCKED";
-      frictionHint = "ENV_BLOCKED: 環境障害を解消して同じ入力で再実行してください(reflect/correct候補)。";
+      // ENV_BLOCKED does not consume retry budget, but consecutive blocks still cap out to WAITING_HUMAN
+      const recentSummaries = db
+        .prepare("SELECT payload_json FROM events WHERE run_id = ? AND event_type = 'GATE_SUMMARY' ORDER BY id DESC LIMIT ?")
+        .all(run.run_id, MAX_CONSECUTIVE_ENV_BLOCKED) as Array<{ payload_json: string }>;
+      let consecutiveBlocked = 1;
+      for (const row of recentSummaries) {
+        try {
+          const p = JSON.parse(row.payload_json) as { status?: string };
+          if (p.status === "BLOCKED") consecutiveBlocked += 1;
+          else break;
+        } catch {
+          break;
+        }
+      }
+      if (consecutiveBlocked >= MAX_CONSECUTIVE_ENV_BLOCKED) {
+        nextStatus = "WAITING_HUMAN";
+        frictionHint = "ENV_BLOCKED_LIMIT_REACHED: 環境障害が連続したため停止しました(reflect/correct起動候補)。";
+      } else {
+        nextStatus = "BLOCKED";
+        frictionHint = "ENV_BLOCKED: 環境障害を解消して同じ入力で再実行してください(reflect/correct候補)。";
+      }
     } else if (anyTestFailed) {
       nextRetry = run.retry_count + 1;
       if (nextRetry >= run.max_retries) {

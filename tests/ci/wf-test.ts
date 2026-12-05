@@ -9,10 +9,15 @@ import test from "node:test";
 const DOTFILES_ROOT = resolve(import.meta.dirname, "../..");
 const WF_TS = join(DOTFILES_ROOT, "home", "dot_local", "bin", "wf.ts");
 
-function runWf(cwd: string, stateDir: string, args: string[]): { rc: number; stdout: string; stderr: string } {
+function runWf(
+  cwd: string,
+  stateDir: string,
+  args: string[],
+  extraEnv?: Record<string, string>,
+): { rc: number; stdout: string; stderr: string } {
   const res = spawnSync(process.execPath, [WF_TS, ...args], {
     cwd,
-    env: { ...process.env, WF_STATE_DIR: stateDir },
+    env: { ...process.env, WF_STATE_DIR: stateDir, ...extraEnv },
     encoding: "utf8",
   });
   return { rc: res.status ?? -1, stdout: (res.stdout ?? "").trim(), stderr: (res.stderr ?? "").trim() };
@@ -71,7 +76,7 @@ function makeTempRepo(): { root: string; repo: string; stateDir: string; cleanup
     root,
     repo,
     stateDir,
-    cleanup: () => rmSync(root, { recursive: true, force: true }),
+    cleanup: () => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }),
   };
 }
 
@@ -169,6 +174,17 @@ process.exit(0);
     const jFlaky = JSON.parse(rFlaky.stdout);
     assert.equal(jFlaky.status, "GATED");
     assert.equal(jFlaky.results.find((r: { gate: string }) => r.gate === "svc").outcome, "FLAKY_WARNING");
+
+    // Gate timeout must be classified as TEST_FAILED (consumes retry), NOT ENV_BLOCKED
+    const rTimeout = runWf(
+      env.repo,
+      env.stateDir,
+      ["gate", "--run-id", "r2", "--cmd", `hang="${process.execPath}" -e "setTimeout(()=>{}, 1500)"`, "--json"],
+      { WF_GATE_TIMEOUT_MS: "200" },
+    );
+    assert.equal(rTimeout.rc, 3); // retry_count was 1, timeout consumes 2nd retry -> max_retries(2) -> WAITING_HUMAN
+    const jTo = JSON.parse(rTimeout.stdout);
+    assert.equal(jTo.results.find((r: { gate: string }) => r.gate === "hang").outcome, "TEST_FAILED");
   } finally {
     env.cleanup();
   }
