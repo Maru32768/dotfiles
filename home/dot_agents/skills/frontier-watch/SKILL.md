@@ -42,7 +42,7 @@ X Searchは、取得した投稿1,000件で$5、プロフィール1,000件で$10
 
 ## 3. Xの外を読む
 
-一覧の｢見る場所｣にあるブログはWebSearchとWebFetchで、GitHubのリポジトリは`gh`で読む(`gh api repos/<owner>/<repo>/commits`、変わったファイルの差分)。スキルやハーネスの差分は、投稿より考えの変化を正確に示す。
+一覧の｢見る場所｣にあるブログはWebSearchとWebFetchで、GitHubのリポジトリは`gh`で読む(`gh api repos/<owner>/<repo>/commits`、変わったファイルの差分)。
 
 ## 4. 改善案にする
 
