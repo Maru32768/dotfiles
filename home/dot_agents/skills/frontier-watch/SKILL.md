@@ -16,7 +16,7 @@ argument-hint: "[人や話題、期間]"
 
 ## 2. Xを読む
 
-X Searchは、取得した投稿1,000件で$5、プロフィール1,000件で$10に、トークン代が加わる。1人の7日分で投稿を約100件取り、$0.7かかった。見積もりは人数と日数に比例させ、合計が$1を超えるなら、呼ぶ前に回数と見積もりを示して尋ねる。
+X Searchは、取得した投稿1,000件で$5、プロフィール1,000件で$10に、トークン代が加わる。1人の7日分で投稿を約100件取り、$0.7かかった。見積もりは人数と日数に比例させ、合計が$1を超えるなら、呼ぶ前に回数と見積もりを示して尋ねる。呼び出しを分けたときは、それまでの`cost_usd`の合計が$1を超えたら、次を呼ぶ前に尋ねる。
 
 1. 要求のJSONを、作業用のディレクトリ(スクラッチパッドか`mktemp -d`)に書く。`allowed_x_handles`は`@`を付けずに20件までで、超えるなら呼び出しを分ける。期間は`from_date`に、今日で終わらないなら`to_date`にも書く(`YYYY-MM-DD`)。検索の条件はモデルに見えないので、人と期間をプロンプトにも書く。
 
@@ -26,7 +26,7 @@ X Searchは、取得した投稿1,000件で$5、プロフィール1,000件で$10
     "tools": [{"type": "x_search", "allowed_x_handles": ["poteto", "mattpocockuk"], "from_date": "2026-11-28"}]}
    ```
 
-2. 要求のJSONを置いたディレクトリで、Bashから`op-run`を通して呼ぶ。Windowsでは`op-run.cmd`にする。キーは`curl`の変数にだけ渡り、コマンドの文字列には現れない。`curl`は8.3以上が要る。
+2. 要求のJSONを置いたディレクトリで、Bashから`op-run`を通して呼ぶ。Windowsでは`op-run.cmd`にする。キーは`curl`の変数にだけ渡り、コマンドの文字列には現れない。`curl`は8.3以上が要る。応答に数分かかることがあり、途中で打ち切ると費用だけがかかるので、コマンドの時間の上限は10分にする。
 
    ```bash
    op-run xai -- curl -sS --fail-with-body --variable %GROK_API_KEY --expand-header 'Authorization: Bearer {{GROK_API_KEY}}' -H 'Content-Type: application/json' --data-binary @req.json -o res.json https://api.x.ai/v1/responses
