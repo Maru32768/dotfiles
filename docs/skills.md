@@ -4,12 +4,12 @@ GitHub で公開されているスキルを、Windows と `dev` に同じ版で�
 
 | ファイル | 内容 |
 |---|---|
-| `home/.chezmoidata/skills.toml` | 第三者のスキルごとの出どころ(`repo`、`path`)、固定するコミット、置く先(省略可) |
-| `home/.chezmoiexternals/skills.toml.tmpl` | 一覧からchezmoiのexternalを作る。GitHubのアーカイブから、そのスキルのディレクトリだけを取り出す |
+| `home/.chezmoidata/skills.toml` | 第三者のスキル(`skills.*`)と共有参照ファイル(`skill_assets.*`)の出どころ(`repo`、`path`)、固定するコミット、置く先(省略可) |
+| `home/.chezmoiexternals/skills.toml.tmpl` | 一覧からchezmoiのexternalを作る。GitHubのアーカイブから、そのスキルまたは共有参照ファイルのディレクトリだけを取り出す |
 | `home/dot_agents/skills/` | 共通で使う自作のスキルの正本 |
 | `home/dot_claude/skills/` | 共通の自作スキルをClaude Codeへ展開する`include`テンプレートと、Claude Code専用の自作スキル(`usage-cap`) |
 | `home/dot_gemini/config/skills.json.tmpl` | Antigravityに`~/.agents/skills`を読ませる設定(Windowsでは`~/`が展開されないため絶対パスで書く) |
-| `home/dot_gemini/config/plugins.json.tmpl` | Antigravityに`pstack`と`ponytail`のプラグインを読ませる設定(Claude Codeのマーケットプレイスを参照) |
+| `home/dot_gemini/config/plugins.json.tmpl` | Antigravityに`ponytail`プラグインを読ませる設定(Claude Codeのマーケットプレイスを参照) |
 | `provision/update-skills.sh` | スキルと、コミットに固定したプラグインのマーケットプレイスを、最新のコミットに上げる |
 
 置く先は2つあり、既定では両方に置く。Antigravityは`~/.gemini/config/skills.json`で`~/.agents/skills`を参照するので、複製もシンボリックリンクも増やさずに同じスキルを読める。
@@ -43,9 +43,9 @@ bash ~/.agents/skills/imos-humanizer/scripts/fetch-rules.sh --check
 | docs-redesignの`scripts/outline.sh` | docs-overview(見出しの一覧に使う) | 同じく自作のスキルで、`home/dot_agents/skills/docs-redesign/`にある |
 | cdnjsの`marked` 12.0.2と`mermaid` 10.9.8 | docs-overview(`scripts/view.sh`が作る表示用のHTMLが、開かれたときに読み込む) | 入れない。版とSRIのハッシュを`view.sh`に固定してある。読み込めないときは、HTMLがMarkdownのまま表示する。版は自動では上がらないので、勧告が出たら`view.sh`と`tests/ci/docs-overview-test.sh`の版とSRIを上げ、`tests/ci/docs-overview-browser-check.md`を`view.sh`で包んでブラウザで開き、確かめ直す |
 | `ronny:engineering-small-prs` | split-pr-stack | プラグイン (`home/.claude-settings.json`) |
-| `grilling`、`domain-modeling`、`pr` | ship-task | `skills.toml` |
-| `pstack:poteto-mode`、`pstack:technical-writing` | ship-task、prose-polish | プラグイン (`pstack`) |
-| `ponytail:ponytail-review` | review-loop | プラグイン (`ponytail`) |
+| `grilling`、`domain-modeling`、`pr`、`sharpen`、`architect`、`arena`、`blast-radius`、`tdd`、`interrogate` | ship-task | `skills.toml` |
+| `technical-writing`、`unslop` | prose-polish | `skills.toml` |
+| `ponytail` | 実装担当サブエージェント(`PONYTAIL_SUBAGENT_MATCHER`で限定) | プラグイン(`home/.claude-settings.json`) |
 | `codex review` (Codex の CLI) | review-loop | Linux は mise (`docs/codex.md`)、Windows は Codex のアプリ |
 | `agy`(Antigravity CLI) | review-loop | mise(`docs/tools.md`)。使う前に1度`agy`を起動してログインする |
 | `~/work/blog/marulabs-knowledge` (Private のリポジトリ `Maru32768/marulabs-knowledge`) | knowledge-capture | dotfiles では管理しない。無ければ、スキルが `gh repo clone` で clone する (clone の方式は端末ごとの gh の設定に従う)。記録を調べる gitleaks の版は、marulabs-knowledge の `.mise.toml` と `mise.lock` が固定する |
