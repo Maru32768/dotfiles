@@ -267,6 +267,20 @@ test("E1-4: crash recovery with stale dead owner_pid in SQLite recovers cleanly 
   }
 });
 
+test("E1-7: wf gate --json auto-initializes cleanly with a single valid JSON payload", () => {
+  const env = makeTempRepo();
+  try {
+    const g = runWf(env.repo, env.stateDir, ["gate", "--json"]);
+    assert.equal(g.rc, 0, g.stderr);
+    const parsed = JSON.parse(g.stdout) as { auto_initialized: boolean; status: string; run_id: string };
+    assert.equal(parsed.auto_initialized, true);
+    assert.equal(parsed.status, "GATED");
+    assert.ok(parsed.run_id.length > 0);
+  } finally {
+    env.cleanup();
+  }
+});
+
 test("E1-5: path_addons are strictly additive, artifacts stay outside worktree, and protected acceptance tests require explicit approval", () => {
   const env = makeTempRepo();
   try {

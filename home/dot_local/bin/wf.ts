@@ -420,7 +420,11 @@ function resolveCommitSha(top: string, ref: string): string {
   return res.stdout;
 }
 
-function cmdInit(cwd: string, flags: Record<string, string[]>, asJson: boolean): number {
+function insertRunRecord(
+  db: DatabaseSync,
+  cwd: string,
+  flags: Record<string, string[]>,
+): { run_id: string; status: RunStatus; repo_root: string; branch: string; base_sha: string; spec_hash: string; gate_def_hash: string } {
   const top = repoTop(cwd);
   const branch = git(top, ["rev-parse", "--abbrev-ref", "HEAD"]).stdout || "detached";
   const head = git(top, ["rev-parse", "HEAD"]).stdout;
@@ -433,19 +437,22 @@ function cmdInit(cwd: string, flags: Record<string, string[]>, asJson: boolean):
   const specPath = firstFlag(flags, "--spec") ? resolve(cwd, firstFlag(flags, "--spec")!) : null;
   const specHash = fileHashOrNone(specPath);
   const { gateDefHash } = resolveGates(top, baseSha, flags["--cmd"] ?? []);
+  const ts = nowIso();
+  inTx(db, () => {
+    db.prepare(
+      `INSERT INTO runs(run_id, stack_id, repo_root, branch, base_sha, status, spec_path, spec_hash, gate_def_hash, risk, retry_count, max_retries, owner_pid, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 'RUNNING', ?, ?, ?, ?, 0, ?, 0, ?, ?)`,
+    ).run(runId, stackId, top, branch, baseSha, specPath, specHash, gateDefHash, risk, maxRetries, ts, ts);
+    recordEvent(db, runId, "INIT", { repo_root: top, branch, base_sha: baseSha, risk, max_retries: maxRetries, spec_path: specPath });
+  });
+  return { run_id: runId, status: "RUNNING", repo_root: top, branch, base_sha: baseSha, spec_hash: specHash, gate_def_hash: gateDefHash };
+}
 
+function cmdInit(cwd: string, flags: Record<string, string[]>, asJson: boolean): number {
   const db = openDb();
   try {
-    const ts = nowIso();
-    inTx(db, () => {
-      db.prepare(
-        `INSERT INTO runs(run_id, stack_id, repo_root, branch, base_sha, status, spec_path, spec_hash, gate_def_hash, risk, retry_count, max_retries, owner_pid, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, 'RUNNING', ?, ?, ?, ?, 0, ?, 0, ?, ?)`,
-      ).run(runId, stackId, top, branch, baseSha, specPath, specHash, gateDefHash, risk, maxRetries, ts, ts);
-      recordEvent(db, runId, "INIT", { repo_root: top, branch, base_sha: baseSha, risk, max_retries: maxRetries, spec_path: specPath });
-    });
-    const out = { run_id: runId, status: "RUNNING", repo_root: top, branch, base_sha: baseSha, spec_hash: specHash, gate_def_hash: gateDefHash };
-    console.log(asJson ? JSON.stringify(out, null, 2) : `Initialized run ${runId} (status=RUNNING, base=${baseSha.slice(0, 8)})`);
+    const out = insertRunRecord(db, cwd, flags);
+    console.log(asJson ? JSON.stringify(out, null, 2) : `Initialized run ${out.run_id} (status=RUNNING, base=${out.base_sha.slice(0, 8)})`);
     return 0;
   } finally {
     db.close();
@@ -518,11 +525,11 @@ function cmdGate(cwd: string, flags: Record<string, string[]>, bools: Set<string
       run = latestRunForRepo(db, top, branch);
     }
 
+    let autoInitialized = false;
     if (!run) {
-      // Auto-init if no active run exists
-      const rcInit = cmdInit(cwd, flags, true);
-      if (rcInit !== 0) return rcInit;
-      run = latestRunForRepo(db, top, branch)!;
+      const created = insertRunRecord(db, cwd, flags);
+      run = getRun(db, created.run_id)!;
+      autoInitialized = true;
     }
 
     // Claim active execution lock atomically: reject live concurrent owner, recover dead crashed owner
@@ -737,6 +744,7 @@ function cmdGate(cwd: string, flags: Record<string, string[]>, bools: Set<string
 
     const summary = {
       run_id: run.run_id,
+      auto_initialized: autoInitialized,
       status: nextStatus,
       retry_count: nextRetry,
       max_retries: run.max_retries,
