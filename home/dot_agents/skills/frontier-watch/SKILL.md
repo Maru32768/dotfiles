@@ -29,7 +29,7 @@ X Searchは、取得した投稿1,000件で$5、プロフィール1,000件で$10
 2. 要求のJSONを置いたディレクトリで、Bashから`op-run`を通して呼ぶ。Windowsでは`op-run.cmd`にする。キーは`curl`の変数にだけ渡り、コマンドの文字列には現れない。`curl`は8.3以上が要る。応答に数分かかることがあり、途中で打ち切ると費用だけがかかるので、コマンドの時間の上限は10分にする。
 
    ```bash
-   op-run xai -- curl -sS --fail-with-body --variable %GROK_API_KEY --expand-header 'Authorization: Bearer {{GROK_API_KEY}}' -H 'Content-Type: application/json' --data-binary @req.json -o res.json https://api.x.ai/v1/responses
+   op-run xai -- curl -sS --fail-with-body --variable %GROK_API_KEY --expand-header 'Authorization: Bearer {{GROK_API_KEY}}' -H 'Content-Type: application/json' --data-binary '@req.json' -o res.json https://api.x.ai/v1/responses
    ```
 
    失敗したら、出力を見せて止まる。`op-run`の失敗はvaultかトークンの問題で、`docs/secrets.md`の端末ごとの準備に当たる。`curl: (22)`はAPIの拒否で、`res.json`に理由がある。
