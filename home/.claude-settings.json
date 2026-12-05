@@ -4,6 +4,7 @@
     "gopls-lsp@claude-plugins-official": true,
     "ponytail@ponytail": true,
     "claude-security@claude-plugins-official": true,
+    "pstack@pstack-claude": false,
     "ronny@mcode-stack": true
   },
   "env": {
