@@ -19,7 +19,8 @@
         { "PackageIdentifier": "Amazon.AWSCLI" },
         { "PackageIdentifier": "Anthropic.Claude" },
         { "PackageIdentifier": "AgileBits.1Password" },
-        { "PackageIdentifier": "7zip.7zip" }
+        { "PackageIdentifier": "7zip.7zip" },
+        { "PackageIdentifier": "DisplayLink.GraphicsDriver" }
       ]
     }
   ]
