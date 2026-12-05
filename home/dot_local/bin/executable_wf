@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if command -v node >/dev/null 2>&1; then
+  exec node "$dir/wf.ts" "$@"
+fi
+exec mise exec node@26 -- node "$dir/wf.ts" "$@"

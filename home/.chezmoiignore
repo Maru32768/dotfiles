@@ -23,6 +23,7 @@ OneDrive/**
 .local/bin/op-run.cmd
 .local/bin/split-pdf.cmd
 .local/bin/usage-log.cmd
+.local/bin/wf.cmd
 10-mise-install.ps1
 20-build-hooks.ps1
 50-gh-extensions.ps1
@@ -70,6 +71,8 @@ OneDrive/**
 .local/bin/op-run
 .local/bin/split-pdf
 .local/bin/usage-log
+.local/bin/wf
+.local/bin/wf.ts
 .local/state
 .local/state/**
 .config/environment.d
