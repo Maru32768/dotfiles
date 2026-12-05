@@ -43,7 +43,7 @@ bash ~/.agents/skills/imos-humanizer/scripts/fetch-rules.sh --check
 | docs-redesignの`scripts/outline.sh` | docs-overview(見出しの一覧に使う) | 同じく自作のスキルで、`home/dot_agents/skills/docs-redesign/`にある |
 | cdnjsの`marked` 12.0.2と`mermaid` 10.9.8 | docs-overview(`scripts/view.sh`が作る表示用のHTMLが、開かれたときに読み込む) | 入れない。版とSRIのハッシュを`view.sh`に固定してある。読み込めないときは、HTMLがMarkdownのまま表示する。版は自動では上がらないので、勧告が出たら`view.sh`と`tests/ci/docs-overview-test.sh`の版とSRIを上げ、`tests/ci/docs-overview-browser-check.md`を`view.sh`で包んでブラウザで開き、確かめ直す |
 | `ronny:engineering-small-prs` | split-pr-stack | プラグイン (`home/.claude-settings.json`) |
-| `mattpocock-skills:grilling`、`mattpocock-skills:domain-modeling`、`mattpocock-skills:pr` | ship-task | プラグイン (`mattpocock-skills`) |
+| `grilling`、`domain-modeling`、`pr` | ship-task | `skills.toml` |
 | `pstack:poteto-mode`、`pstack:technical-writing` | ship-task、prose-polish | プラグイン (`pstack`) |
 | `ponytail:ponytail-review` | review-loop | プラグイン (`ponytail`) |
 | `codex review` (Codex の CLI) | review-loop | Linux は mise (`docs/codex.md`)、Windows は Codex のアプリ |

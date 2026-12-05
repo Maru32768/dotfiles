@@ -5,7 +5,7 @@ Xのアカウントは2026-12-05にX Searchで確かめた。ブログのURLは�
 | 人 | 見る場所 | 追う理由 |
 |---|---|---|
 | Lauren Tan (poteto) | X `@poteto` | 使っているpstackの作者 |
-| Matt Pocock | https://www.mattpocock.com/ 、X `@mattpocockuk`、GitHub `mattpocock/skills` | 使っているmattpocock-skillsの作者 |
+| Matt Pocock | https://www.mattpocock.com/ 、X `@mattpocockuk`、GitHub `mattpocock/skills` | 使っている`mattpocock/skills`の作者 |
 | kaito | X `@cu30rry_` | 日本のテックリード。pstack、Devin、Cursor、Claude Codeなどでコーディングエージェントを使って開発している |
 | Boris Cherny | X `@bcherny` | AnthropicでClaudeを作っている。Claude Codeの作者。公式の使い方と、これから入る機能の方向 |
 | Simon Willison | https://simonwillison.net/ 、X `@simonw` | 一番網羅的に書き続けているブログ。プロンプトインジェクション(｢lethal trifecta｣)の議論は、agentとresearchの隔離に直接効く |

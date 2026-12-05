@@ -10,15 +10,40 @@
 #   exclude  取り出さないファイル(スキルのディレクトリからの相対パス、省略可)。
 #            シンボリックリンクは、開発者モードでないWindowsでは作れないので外す
 
+[skills.ask-matt]
+repo = "mattpocock/skills"
+path = "skills/engineering/ask-matt"
+commit = "abeeaf95660ba9e8b7c753eb38f441ca707a8823"
+
 [skills.clarity]
 repo = "addyosmani/clarity"
 path = ""
 commit = "e27ceeff60368cf6966b4ea00a5b9b36418ee9a0"
 
+[skills.code-review]
+repo = "mattpocock/skills"
+path = "skills/engineering/code-review"
+commit = "abeeaf95660ba9e8b7c753eb38f441ca707a8823"
+
+[skills.codebase-design]
+repo = "mattpocock/skills"
+path = "skills/engineering/codebase-design"
+commit = "abeeaf95660ba9e8b7c753eb38f441ca707a8823"
+
 [skills.deploy-to-vercel]
 repo = "vercel-labs/agent-skills"
 path = "skills/deploy-to-vercel"
 commit = "5a37a6329fbad3666c3207392a6a7c0110e92efb"
+
+[skills.diagnosing-bugs]
+repo = "mattpocock/skills"
+path = "skills/engineering/diagnosing-bugs"
+commit = "abeeaf95660ba9e8b7c753eb38f441ca707a8823"
+
+[skills.domain-modeling]
+repo = "mattpocock/skills"
+path = "skills/engineering/domain-modeling"
+commit = "abeeaf95660ba9e8b7c753eb38f441ca707a8823"
 
 [skills.find-skills]
 repo = "vercel-labs/skills"
@@ -30,6 +55,61 @@ repo = "github/gh-stack"
 path = "skills/gh-stack"
 commit = "80b6d6e910cc1b7eaa26b961d7721ade21084fed"
 
+[skills.grill-me]
+repo = "mattpocock/skills"
+path = "skills/productivity/grill-me"
+commit = "abeeaf95660ba9e8b7c753eb38f441ca707a8823"
+
+[skills.grill-with-docs]
+repo = "mattpocock/skills"
+path = "skills/engineering/grill-with-docs"
+commit = "abeeaf95660ba9e8b7c753eb38f441ca707a8823"
+
+[skills.grilling]
+repo = "mattpocock/skills"
+path = "skills/productivity/grilling"
+commit = "abeeaf95660ba9e8b7c753eb38f441ca707a8823"
+
+[skills.handoff]
+repo = "mattpocock/skills"
+path = "skills/productivity/handoff"
+commit = "abeeaf95660ba9e8b7c753eb38f441ca707a8823"
+
+[skills.implement]
+repo = "mattpocock/skills"
+path = "skills/engineering/implement"
+commit = "abeeaf95660ba9e8b7c753eb38f441ca707a8823"
+
+[skills.implement-spec]
+repo = "mattpocock/skills"
+path = "skills/engineering/implement-spec"
+commit = "abeeaf95660ba9e8b7c753eb38f441ca707a8823"
+
+[skills.improve-codebase-architecture]
+repo = "mattpocock/skills"
+path = "skills/engineering/improve-codebase-architecture"
+commit = "abeeaf95660ba9e8b7c753eb38f441ca707a8823"
+
+[skills.pr]
+repo = "mattpocock/skills"
+path = "skills/engineering/pr"
+commit = "abeeaf95660ba9e8b7c753eb38f441ca707a8823"
+
+[skills.prototype]
+repo = "mattpocock/skills"
+path = "skills/engineering/prototype"
+commit = "abeeaf95660ba9e8b7c753eb38f441ca707a8823"
+
+[skills.research]
+repo = "mattpocock/skills"
+path = "skills/engineering/research"
+commit = "abeeaf95660ba9e8b7c753eb38f441ca707a8823"
+
+[skills.retro]
+repo = "mattpocock/skills"
+path = "skills/engineering/retro"
+commit = "abeeaf95660ba9e8b7c753eb38f441ca707a8823"
+
 [skills.rust-skills]
 repo = "leonardomso/rust-skills"
 path = ""
@@ -37,10 +117,35 @@ commit = "fd2a861ab0406a4ac536a55274d14ea6fd1ca9c9"
 # どちらも SKILL.md へのシンボリックリンク
 exclude = ["AGENTS.md", "CLAUDE.md"]
 
+[skills.setup-matt-pocock-skills]
+repo = "mattpocock/skills"
+path = "skills/engineering/setup-matt-pocock-skills"
+commit = "abeeaf95660ba9e8b7c753eb38f441ca707a8823"
+
+[skills.to-questionnaire]
+repo = "mattpocock/skills"
+path = "skills/productivity/to-questionnaire"
+commit = "abeeaf95660ba9e8b7c753eb38f441ca707a8823"
+
+[skills.to-spec]
+repo = "mattpocock/skills"
+path = "skills/engineering/to-spec"
+commit = "abeeaf95660ba9e8b7c753eb38f441ca707a8823"
+
+[skills.to-tickets]
+repo = "mattpocock/skills"
+path = "skills/engineering/to-tickets"
+commit = "abeeaf95660ba9e8b7c753eb38f441ca707a8823"
+
 [skills.translate-book]
 repo = "deusyu/translate-book"
 path = ""
 commit = "1c531b49c688a7e8e601b176ce489790bcd10284"
+
+[skills.triage]
+repo = "mattpocock/skills"
+path = "skills/engineering/triage"
+commit = "abeeaf95660ba9e8b7c753eb38f441ca707a8823"
 
 [skills.vercel-cli-with-tokens]
 repo = "vercel-labs/agent-skills"
@@ -72,10 +177,30 @@ repo = "vercel-labs/agent-skills"
 path = "skills/react-view-transitions"
 commit = "5a37a6329fbad3666c3207392a6a7c0110e92efb"
 
+[skills.wait-what]
+repo = "mattpocock/skills"
+path = "skills/productivity/wait-what"
+commit = "abeeaf95660ba9e8b7c753eb38f441ca707a8823"
+
+[skills.wayfinder]
+repo = "mattpocock/skills"
+path = "skills/engineering/wayfinder"
+commit = "abeeaf95660ba9e8b7c753eb38f441ca707a8823"
+
 [skills.web-design-guidelines]
 repo = "vercel-labs/agent-skills"
 path = "skills/web-design-guidelines"
 commit = "5a37a6329fbad3666c3207392a6a7c0110e92efb"
+
+[skills.wizard]
+repo = "mattpocock/skills"
+path = "skills/engineering/wizard"
+commit = "abeeaf95660ba9e8b7c753eb38f441ca707a8823"
+
+[skills.writing-for-agents]
+repo = "mattpocock/skills"
+path = "skills/productivity/writing-for-agents"
+commit = "abeeaf95660ba9e8b7c753eb38f441ca707a8823"
 
 [skills.writing-guidelines]
 repo = "vercel-labs/agent-skills"
