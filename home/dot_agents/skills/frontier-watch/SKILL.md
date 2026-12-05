@@ -12,7 +12,7 @@ argument-hint: "[人や話題、期間]"
 
 ## 1. 範囲を決める
 
-`references/people.md`を読み、依頼から人と期間を決める。人の指定が無ければ一覧の全員、期間の指定が無ければ直近7日にする。一覧に無い人を頼まれたら、その回は調べ、一覧に足すかを最後に尋ねる。足すときは、chezmoiのソース(`chezmoi source-path`)の`references/people.md`を直す。
+`references/people.md`を読み、依頼から人と期間を決める。人の指定が無ければ一覧の全員、期間の指定が無ければ直近7日にする。一覧に無い人を頼まれたら、その回は調べ、一覧に足すかを最後に尋ねる。足すときは、正本の`~/dotfiles/home/dot_agents/skills/frontier-watch/references/people.md`を直す。`~/.claude`側のファイルの`chezmoi source-path`は、includeのテンプレートを指すので直さない。
 
 ## 2. Xを読む
 
