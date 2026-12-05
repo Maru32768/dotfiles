@@ -34,7 +34,7 @@ X Searchは、取得した投稿1,000件で$5、プロフィール1,000件で$10
 
    失敗したら、出力を見せて止まる。`op-run`の失敗はvaultかトークンの問題で、`docs/secrets.md`の端末ごとの準備に当たる。`curl: (22)`はAPIの拒否で、`res.json`に理由がある。
 
-3. 本文、出典、費用を取り出す。jqが動かなければ`mise x jq@latest -- jq`にする。
+3. 同じディレクトリで、本文、出典、費用を取り出す。jqが動かなければ`mise x jq@latest -- jq`にする。
 
    ```bash
    jq -r '(.output[] | select(.type == "message") | .content[] | .text, ([.annotations[]?.url] | unique | .[])), "cost_usd=\(.usage.cost_in_usd_ticks // null | if . then . / 1e10 else "unknown" end)"' res.json
