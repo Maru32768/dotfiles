@@ -127,11 +127,12 @@ for name in linux-main windows-main darwin-main; do
   # shellcheck disable=SC2034
   agy_skills="$(cm "$name" execute-template '{{ joinPath .chezmoi.homeDir ".agents" "skills" }}')"
   # shellcheck disable=SC2034
-  agy_pstack="$(cm "$name" execute-template '{{ joinPath .chezmoi.homeDir ".claude" "plugins" "marketplaces" "pstack-claude" "plugins" }}')"
-  # shellcheck disable=SC2034
   agy_marketplaces="$(cm "$name" execute-template '{{ joinPath .chezmoi.homeDir ".claude" "plugins" "marketplaces" }}')"
   check "$name: Antigravityのskills.jsonが~/.agents/skillsを絶対パスで参照する" 'jq -e --arg p "$agy_skills" ".entries == [{\"path\": \$p}]" "$work/$name/home/.gemini/config/skills.json"'
-  check "$name: Antigravityのplugins.jsonがpstackとponytailを参照する" 'jq -e --arg pstack "$agy_pstack" --arg mp "$agy_marketplaces" ".entries == [{\"path\": \$pstack}, {\"path\": \$mp, \"include_only\": [\"ponytail\"]}]" "$work/$name/home/.gemini/config/plugins.json"'
+  check "$name: Antigravityのplugins.jsonがponytailのみを参照する" 'jq -e --arg mp "$agy_marketplaces" ".entries == [{\"path\": \$mp, \"include_only\": [\"ponytail\"]}]" "$work/$name/home/.gemini/config/plugins.json"'
+  # shellcheck disable=SC2034
+  exts="$(externals_of "$name")"
+  check "$name: poteto-modeは参照ファイルのみ展開しSKILL.mdを置かない" 'grep -qxF ".agents/skills/poteto-mode/references/agy-tools.md" <<<"$exts" && ! grep -qxF ".agents/skills/poteto-mode/SKILL.md" <<<"$exts"'
   check "$name: Antigravityのhooks.jsonに署名回避のフックがある" 'jq -e ".\"block-signing-bypass\".PreToolUse[0] | (.matcher | test(\"run_command\")) and (.hooks[0].command | test(\"block-signing-bypass\"))" "$work/$name/home/.gemini/config/hooks.json"'
   check "$name: Antigravityのhooks.jsonに日本語の表記のフックがある" 'jq -e "(.\"ja-style\".PostToolUse[0] | (.matcher | test(\"edit_file\")) and (.hooks[0].command | test(\"ja-style\"))) and (.\"ja-style\".PreInvocation[0].command | test(\"ja-style\"))" "$work/$name/home/.gemini/config/hooks.json"'
   check "$name: AntigravityのAGENTS.mdが共通の指示と一致" 'cmp -s "$work/$name/home/.gemini/config/AGENTS.md" "$root/home/.agent-instructions.md"'

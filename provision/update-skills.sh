@@ -25,9 +25,13 @@ jq=(jq)
 # Windowsのjqは行末をCRLFにする
 rows="$(
   awk '
-    /^\[skills\./ { name = $0; sub(/^\[skills\./, "", name); sub(/\]$/, "", name) }
+    /^\[(skills|skill_assets)\./ {
+      section = $0
+      sub(/^\[/, "", section); sub(/\..*$/, "", section)
+      name = $0; sub(/^\[(skills|skill_assets)\./, "", name); sub(/\]$/, "", name)
+    }
     /^repo = /    { repo = $3; gsub(/"/, "", repo) }
-    /^commit = /  { commit = $3; gsub(/"/, "", commit); print name, repo, commit, "skill" }
+    /^commit = /  { commit = $3; gsub(/"/, "", commit); print name, repo, commit, section }
   ' "$skills" &&
     "${jq[@]}" -r '
       .extraKnownMarketplaces // {} | to_entries[]
@@ -59,10 +63,10 @@ while read -r name repo commit kind; do
   printf '%s: https://github.com/%s/compare/%s...%s\n' "$name" "$repo" "$commit" "$new"
   if ! $dry_run; then
     tmp="$(mktemp)"
-    if [ "$kind" = skill ]; then
+    if [ "$kind" = skills ] || [ "$kind" = skill_assets ]; then
       file="$skills"
-      awk -v n="$name" -v c="$new" '
-        /^\[/ { cur = ($0 == "[skills." n "]") }
+      awk -v sec="$kind" -v n="$name" -v c="$new" '
+        /^\[/ { cur = ($0 == "[" sec "." n "]") }
         cur && /^commit = / { $0 = "commit = \"" c "\"" }
         { print }
       ' "$file" >"$tmp"

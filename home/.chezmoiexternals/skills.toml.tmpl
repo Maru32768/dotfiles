@@ -29,3 +29,23 @@
 {{-     end }}
 {{-   end }}
 {{- end }}
+{{- range $name, $a := .skill_assets }}
+{{-   $strip := add 1 (len (splitList "/" $a.path)) }}
+{{-   $targets := $defaultTargets }}
+{{-   if hasKey $a "targets" }}
+{{-     $targets = $a.targets }}
+{{-   end }}
+{{-   range $targets }}
+{{-     $dir := get $dirs . }}
+{{-     if not $dir }}
+{{-       fail (printf "skill_assets.%s: 置く先%qはclaudeかagentsにする" $name .) }}
+{{-     end }}
+
+[{{ printf "%s/%s" $dir $a.dest | quote }}]
+    type = "archive"
+    url = "https://github.com/{{ $a.repo }}/archive/{{ $a.commit }}.tar.gz"
+    exact = true
+    stripComponents = {{ $strip }}
+    include = [{{ printf "*/%s/**" $a.path | quote }}]
+{{-   end }}
+{{- end }}
