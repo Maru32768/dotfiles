@@ -92,7 +92,7 @@ wf init [--run-id <id>] [--stack <id>] [--base <sha>] [--spec <file>] [--risk lo
 ```
 
 - `--run-id`: 省略時は`<ブランチ名>-<8桁hex>`を自動生成する
-- `--base`: 変更ファイル検出の起点SHA(省略時は今の`HEAD`)
+- `--base`: 変更ファイル検出の起点SHA(省略時は今の`HEAD`)。`init`で確定した`base_sha`は同じ`run_id`上で後から変更できない
 - `--spec`: 仕様ファイルのパス。中身のSHA-256を指紋に含める
 - `--risk`: 変更リスク(`low` / `medium` / `high`、既定`medium`)
 - `--max-retries`: `TEST_FAILED`の許容回数(既定`3`)
@@ -126,7 +126,7 @@ wf status [--run-id <id>] [--json]
 
 ### `wf state`
 
-実行レコードの状態を手動で遷移させる。`WAITING_HUMAN`または`BLOCKED`から`RUNNING`へ戻すと、`retry_count`も自動で`0`にリセットされる。
+実行レコードの状態を手動で遷移させる。`WAITING_HUMAN`から遷移できるのは`RUNNING`(`--reason`必須)または`ABORTED`のみで、`LANDED`へは`GATED`または`READY_TO_LAND`からのみ遷移できる。`WAITING_HUMAN`または`BLOCKED`から`RUNNING`へ戻すと、`retry_count`も自動で`0`にリセットされる。
 
 ```bash
 wf state <run_id> <RUNNING|GATED|BLOCKED|WAITING_HUMAN|READY_TO_LAND|LANDED|ABORTED> [--reason <text>]
@@ -152,7 +152,7 @@ wf report [--since <days>] [--json]
 
 `wf`はゲート実行の前後で次の5要素をまとめたSHA-256を指紋として記録する。
 
-1. 作業ツリー全体(追跡済み変更と`.gitignore`外の未追跡ファイルを一時indexで計算。リポジトリ本来のindexは汚さない)
+1. 作業ツリー全体(追跡済み変更と`.gitignore`外の未追跡ファイルを一時indexで計算。リポジトリ本来のindexは汚さない)と固定`base_sha`
 2. `--spec`で指定した仕様ファイルの中身
 3. `.wf/gates.json`と解決済みゲート一覧(`gate_def_hash`)
 4. 主要ロックファイル(`package-lock.json`、`pnpm-lock.yaml`、`yarn.lock`、`bun.lock`、`Cargo.lock`、`uv.lock`、`poetry.lock`、`go.sum`、`mise.lock`)
