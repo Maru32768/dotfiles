@@ -26,7 +26,7 @@ X Searchは、取得した投稿1,000件で$5、プロフィール1,000件で$10
     "tools": [{"type": "x_search", "allowed_x_handles": ["poteto", "mattpocockuk"], "from_date": "2026-11-28"}]}
    ```
 
-2. `op-run`を通して呼ぶ。Windowsのbashでは`op-run.cmd`にする。キーは`curl`の変数にだけ渡り、コマンドの文字列には現れない。`curl`は8.3以上が要る。
+2. 要求のJSONを置いたディレクトリで、Bashから`op-run`を通して呼ぶ。Windowsでは`op-run.cmd`にする。キーは`curl`の変数にだけ渡り、コマンドの文字列には現れない。`curl`は8.3以上が要る。
 
    ```bash
    op-run xai -- curl -sS --fail-with-body --variable %GROK_API_KEY --expand-header 'Authorization: Bearer {{GROK_API_KEY}}' -H 'Content-Type: application/json' --data-binary @req.json -o res.json https://api.x.ai/v1/responses
