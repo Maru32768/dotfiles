@@ -1,6 +1,6 @@
 # wfの使い方
 
-`wf`(`home/dot_local/bin/wf.ts`)は、変更を着地させる前の検証ゲートと実行状態を管理する決定論CLI。Node 26標準のTypeScriptと`node:sqlite`だけで動き、外部npmパッケージに依存しない。chezmoiが`~/.local/bin/wf`(Windowsでは`wf.cmd`)に置く。`agent`プロファイルには置かない。
+`wf`は、変更を着地させる前の検証ゲートと実行状態を管理する決定論CLI。ソースは`home/.wf-src/`のTypeScript(Node 26)プロジェクトとして管理し、`chezmoi apply`(`home/run_onchange_after_25-build-wf.{sh,ps1}.tmpl`)で型検査･静的解析･テストを通した後に`esbuild`で単一バンドル`~/.local/bin/wf.mjs`へビルドする。`~/.local/bin/wf`(Windowsでは`wf.cmd`)がNode 26上で起動し、実行時の外部依存はバンドル済み(`node:sqlite`はNode標準)のため`node_modules`不要で動く。`agent`プロファイルには置かない。
 
 - 状態の保存先: `~/.local/state/wf/wf.sqlite`(SQLite WAL単一DB)
 - ログ･証跡の保存先: `~/.local/state/wf/runs/<run_id>/artifacts/`(リポジトリのworktree外)
@@ -189,10 +189,13 @@ wf report [--since <days>] [--json]
 - **`wf check`が`STALE`や`MISSING`を返す**: ゲート後にコード･仕様ファイル･`.wf/gates.json`･ロックファイルのいずれかが変わっているか、新しく`path_addons`の条件に該当するファイルが追加されている。`wf gate`を回し直す。
 - **途中でプロセスが落ちた**: 次に`wf gate`を動かすと、`owner_pid`の生存確認から自動で`RECOVERED_STALE_OWNER`を記録して引き継ぐ。
 
-## テスト
+## プロジェクト構成とテスト
 
-障害注入テスト(E1-1〜E1-5)は`tests/ci/wf-test.ts`にあり、`tests/ci/static.sh`の一部としてCIでも走る。手元で単独実行するときは次のコマンドを使う。
+ソースは`home/.wf-src/`にある。`.wf/gates.json`は`zod`で厳格検証し、glob照合は`picomatch`、引数解析は`node:util`の`parseArgs(strict: true)`を使う。静的解析(`tsc --noEmit`･`oxlint --deny-warnings`･`prettier --check`)とユニット･E1障害注入テスト(`test/gates.test.ts`･`test/wf.test.ts`)は`tests/ci/static.sh`の一部としてCIでも走る。
 
 ```bash
-node --test tests/ci/wf-test.ts
+cd home/.wf-src
+npm run check                                 # 型検査･lint･テスト
+npm run build                                 # dist/wf.mjsへ単一バンドル
+WF_TEST_ENTRY=dist/wf.mjs npm test            # バンドル実物に対するE1テスト
 ```

@@ -1,0 +1,31 @@
+#!/bin/bash
+# ソースが変わったら再実行される:
+# {{ include ".wf-src/package.json" | sha256sum }}
+# {{ include ".wf-src/package-lock.json" | sha256sum }}
+# {{ include ".wf-src/tsconfig.json" | sha256sum }}
+# {{ include ".wf-src/.oxlintrc.json" | sha256sum }}
+{{- range (glob (joinPath .chezmoi.sourceDir ".wf-src/src/*.ts")) }}
+# {{ include . | sha256sum }}
+{{- end }}
+{{- range (glob (joinPath .chezmoi.sourceDir ".wf-src/src/commands/*.ts")) }}
+# {{ include . | sha256sum }}
+{{- end }}
+{{- range (glob (joinPath .chezmoi.sourceDir ".wf-src/test/*.ts")) }}
+# {{ include . | sha256sum }}
+{{- end }}
+# 型検査･静的解析･テストが通ったときだけ、別名へ置いてから原子置換する。
+set -euo pipefail
+
+mise="$HOME/.local/bin/mise"
+dst="$HOME/.local/bin/wf.mjs"
+
+cd {{ joinPath .chezmoi.sourceDir ".wf-src" | quote }}
+"$mise" exec node@26 -- npm ci --no-audit --no-fund
+"$mise" exec node@26 -- npm run check
+"$mise" exec node@26 -- npm run build
+
+mkdir -p "$(dirname "$dst")"
+cp dist/wf.mjs "$dst.tmp"
+chmod 755 "$dst.tmp"
+mv -f "$dst.tmp" "$dst"
+rm -f "$HOME/.local/bin/wf.ts"

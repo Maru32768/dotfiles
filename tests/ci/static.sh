@@ -36,6 +36,10 @@ run_go() {
   (cd home/.hooks-src/ja-style && go vet ./... && go test ./...)
 }
 
+run_wf() {
+  (cd home/.wf-src && npm ci --no-audit --no-fund && npm run check && npm run build && WF_TEST_ENTRY=dist/wf.mjs npm test)
+}
+
 section "shellcheck" run_shellcheck
 section "フックのテスト" run_go
 section "op-run のテスト" bash tests/ci/op-run-test.sh
@@ -44,7 +48,7 @@ section "split-pdf のテスト" bash tests/ci/split-pdf-test.sh
 section "usage-log のテスト" bash tests/ci/usage-log-test.sh
 section "split-pr-stackのテスト" bash tests/ci/split-pr-stack-test.sh
 section "review-loopの記録のテスト" bash tests/ci/review-evidence-test.sh
-section "wfのテスト" node --test tests/ci/wf-test.ts
+section "wfの検査とテスト" run_wf
 section "docs-redesignのスクリプトのテスト" bash tests/ci/docs-redesign-test.sh
 section "docs-overviewのスクリプトのテスト" bash tests/ci/docs-overview-test.sh
 section "update-skillsのテスト" bash tests/ci/update-skills-test.sh

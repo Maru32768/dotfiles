@@ -1,12 +1,12 @@
 # エージェントの開発の流れ
 
-`home/dot_agents/skills/`の`ship-task`、`impl-discipline`、`review-loop`、`split-pr-stack`と、決定論ハーネス`wf`(`home/dot_local/bin/wf.ts`)が作る開発の流れ、および2026-11･2026-12の見直しで測って決めたことを書く。モデル、Claude Code、GitHubは変わり続けるので、｢測り直す｣に書いた条件が起きたら、同じ手順で測り直す。
+`home/dot_agents/skills/`の`ship-task`、`impl-discipline`、`review-loop`、`split-pr-stack`と、決定論ハーネス`wf`(`home/.wf-src/`)が作る開発の流れ、および2026-11･2026-12の見直しで測って決めたことを書く。モデル、Claude Code、GitHubは変わり続けるので、｢測り直す｣に書いた条件が起きたら、同じ手順で測り直す。
 
 ## 今の形(v3: Track A + Track B)
 
 - **ship-task(Track Aの薄いエントリーポイント)。** 完了条件を正常系･失敗入力･境界入力･守る制約を含めた検査可能な形へ言い直し、着手時の**直交6属性**(仕様不確実性･設計不確実性･技術不確実性･変更リスク･規模と依存関係･可逆性)から必要な上流Skill(`grilling`、`sharpen`、`architect`、`domain-modeling`、`arena`、`blast-radius`、`research`、`prototype`、`references/upstream-critique.md`)と性質別の検証手法を足し算で選ぶ。既定の上流対話は単一モデル+`grilling`とし、不確実性が高い･不可逆な変更のみ`sharpen`と独立2モデル(Fable･Codex Astra)の1巡4分類批判を足す。境界は実装の前に決め、2つ以上に分けるならスライス表の承認を取る。長い上流対話の後は`/clear`+`handoff`で履歴を分離して下流へ渡す。
 - **impl-discipline + ponytailスコープ限定。** 実装フェーズは単一エージェント逐次で進め、契約を共有する並列書き込みはしない。既存コードの前提が崩れたら独断で仕様や承認済み受け入れテストを書き換えず、Track Aへ逆戻りして再承認を取る。`ponytail`は実装サブエージェント(`PONYTAIL_SUBAGENT_MATCHER=^(implement|impl|coder|worker)`)のみに限定し、設計議論やレビュー工程には掛けない。
-- **wf(Track Bの決定論ゲート･状態管理CLI)。** `home/dot_local/bin/wf.ts`(Node 26標準TypeScript･`node:sqlite`単一WAL DB･外部npm依存ゼロ、詳しい使い方は`docs/wf.md`)が、`init`/`gate`/`check`/`status`/`state`/`report`で実行状態･ツリー指紋(HEAD+作業ツリー+未追跡+仕様ハッシュ)･成果物ディレクトリ(worktree外)を一元管理する。リポジトリごとの`.wf/gates.json`で既定ゲートと変更パス連動の加算ゲート(`path_addons`)、および変更時に人間承認(`--approve-acceptance-change`)を必須にする承認済み受け入れテスト(`protected_acceptance_tests`)を定義する。環境障害(`ENV_BLOCKED`)はリトライ上限を消費せず`BLOCKED`へ隔離し、テスト失敗(`TEST_FAILED`)の上限超過時のみ`WAITING_HUMAN`で停止して摩擦イベントを記録する。
+- **wf(Track Bの決定論ゲート･状態管理CLI)。** `home/.wf-src/`(TypeScript/Node 26･`node:sqlite`単一WAL DB･`zod`/`picomatch`･`tsc`+`oxlint`+`prettier`、`chezmoi apply`時に`~/.local/bin/wf.mjs`へ単一バンドル、詳しい使い方は`docs/wf.md`)が、`init`/`gate`/`check`/`status`/`state`/`report`で実行状態･ツリー指紋(HEAD+作業ツリー+未追跡+仕様ハッシュ)･成果物ディレクトリ(worktree外)を一元管理する。リポジトリごとの`.wf/gates.json`で既定ゲートと変更パス連動の加算ゲート(`path_addons`)、および変更時に人間承認(`--approve-acceptance-change`)を必須にする承認済み受け入れテスト(`protected_acceptance_tests`)を定義する。環境障害(`ENV_BLOCKED`)はリトライ上限を消費せず`BLOCKED`へ隔離し、テスト失敗(`TEST_FAILED`)の上限超過時のみ`WAITING_HUMAN`で停止して摩擦イベントを記録する。
 - **読取専用レビューと移行期間中のreview-loop。** 実装後のレビューは白紙コンテキストの読取専用1回を基本とし、再現･静的根拠のある`Must`/`Should`のみを直す(`Could`修正による二次退行を避ける)。通常リスクでは修正後の自動LLM再レビューを行わず、`wf gate`の決定論的検証で締める(修正後の再レビューは高リスク案件のみ)。`wf`が未配備のリポジトリや移行期間中は既存の`review-loop`または`code-review`を併用する。
 - **実機検証(`verify`スキル)と2層フィードバックループ。** OS･UI･PDFなどモックと実機が乖離する領域は、リポジトリローカルの`verify`スキルで実物を動かして検証する。正常一発通過タスクでは振り返りエージェントを自動起動せず、リトライ上限到達･`BLOCKED`･仕様逆戻り･実機`verify`のみ捕捉欠陥･人間差し戻しの5条件いずれかが起きた場合のみ`reflect`/`correct`候補を1行添え、月次で`wf report`を集計して見直す。
 - **split-pr-stack。** 既にある大きいブランチを後から層に分けるときだけ使う。業務のリポジトリのチームの決まり(ベースPR、子issue、Sprint、QA)に合わせるため、ベースPRに子PRを集める形は変えていない。

@@ -8,6 +8,7 @@
 .vim/**
 10-mise-install.sh
 20-build-hooks.sh
+25-build-wf.sh
 30-vim-plugins.sh
 40-claude-code.sh
 50-gh-extensions.sh
@@ -26,6 +27,7 @@ OneDrive/**
 .local/bin/wf.cmd
 10-mise-install.ps1
 20-build-hooks.ps1
+25-build-wf.ps1
 50-gh-extensions.ps1
 {{ end }}
 {{ if has (get . "host" | default "") (list "desktop" "mac") }}
@@ -72,7 +74,6 @@ OneDrive/**
 .local/bin/split-pdf
 .local/bin/usage-log
 .local/bin/wf
-.local/bin/wf.ts
 .local/state
 .local/state/**
 .config/environment.d
@@ -81,6 +82,7 @@ OneDrive/**
 .vim/**
 .vimrc
 20-build-hooks.sh
+25-build-wf.sh
 30-vim-plugins.sh
 50-gh-extensions.sh
 {{ end }}

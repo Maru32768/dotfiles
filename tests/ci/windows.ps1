@@ -12,7 +12,7 @@ $ErrorActionPreference = 'Stop'
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).ProviderPath
 $files = Get-ChildItem -LiteralPath $root -Recurse -File -Force -Filter '*.ps1' |
-    Where-Object { $_.FullName -notmatch '[\\/]\.git[\\/]' }
+    Where-Object { $_.FullName -notmatch '[\\/](\.git|node_modules)[\\/]' }
 $failures = 0
 
 Write-Host "PowerShell $($PSVersionTable.PSVersion)"
