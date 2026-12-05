@@ -300,12 +300,14 @@ function changedFilesSince(top: string, baseSha: string): string[] {
 
 function computeInputFingerprint(
   treeHash: string,
+  baseSha: string,
   specHash: string,
   gateDefHash: string,
   lockHash: string,
 ): string {
   const payload = JSON.stringify({
     tree: treeHash,
+    base: baseSha,
     spec: specHash,
     gates: gateDefHash,
     locks: lockHash,
@@ -410,11 +412,20 @@ function resolveGates(top: string, baseSha: string, cliCmds: string[]): { gates:
   return { gates, gateDefHash, protectedPatterns: config.protected_acceptance_tests ?? [] };
 }
 
+function resolveCommitSha(top: string, ref: string): string {
+  const res = git(top, ["rev-parse", "--verify", `${ref}^{commit}`]);
+  if (res.rc !== 0 || !res.stdout) {
+    throw new Error(`Invalid git ref/commit for --base: ${ref}`);
+  }
+  return res.stdout;
+}
+
 function cmdInit(cwd: string, flags: Record<string, string[]>, asJson: boolean): number {
   const top = repoTop(cwd);
   const branch = git(top, ["rev-parse", "--abbrev-ref", "HEAD"]).stdout || "detached";
   const head = git(top, ["rev-parse", "HEAD"]).stdout;
-  const baseSha = firstFlag(flags, "--base") || head;
+  const rawBase = firstFlag(flags, "--base");
+  const baseSha = rawBase ? resolveCommitSha(top, rawBase) : head;
   const runId = firstFlag(flags, "--run-id") || `${branch.replace(/[^a-zA-Z0-9._-]/g, "-")}-${randomBytes(4).toString("hex")}`;
   const stackId = firstFlag(flags, "--stack") || null;
   const risk = firstFlag(flags, "--risk") || "medium";
@@ -495,11 +506,11 @@ function cmdGate(cwd: string, flags: Record<string, string[]>, bools: Set<string
       });
     }
 
-    // Block if already exhausted retries without explicit human reset
-    if (run.retry_count >= run.max_retries && run.status === "WAITING_HUMAN") {
+    // Block whenever retry budget is exhausted, regardless of status manipulation
+    if (run.retry_count >= run.max_retries) {
       const msg = {
         run_id: run.run_id,
-        status: "WAITING_HUMAN",
+        status: run.status,
         reason: "retry_limit_reached",
         retry_count: run.retry_count,
         max_retries: run.max_retries,
@@ -508,7 +519,11 @@ function cmdGate(cwd: string, flags: Record<string, string[]>, bools: Set<string
       return 3;
     }
 
-    const baseSha = firstFlag(flags, "--base") || run.base_sha;
+    const reqBase = firstFlag(flags, "--base");
+    if (reqBase && resolveCommitSha(top, reqBase) !== run.base_sha) {
+      throw new Error(`Cannot override --base on existing run ${run.run_id} (fixed base_sha=${run.base_sha}). Start a new run with wf init if base changed.`);
+    }
+    const baseSha = run.base_sha;
     const specPath = firstFlag(flags, "--spec") ? resolve(cwd, firstFlag(flags, "--spec")!) : run.spec_path;
     const specHash = fileHashOrNone(specPath);
     const { gates, gateDefHash, protectedPatterns } = resolveGates(top, baseSha, flags["--cmd"] ?? []);
@@ -520,13 +535,10 @@ function cmdGate(cwd: string, flags: Record<string, string[]>, bools: Set<string
     // Protected acceptance test check (only protects explicitly configured acceptance tests; helper unit tests remain editable)
     const changed = changedFilesSince(top, baseSha);
     const touchedAcceptance = protectedPatterns.length > 0 ? changed.filter((f) => matchesAny(f, protectedPatterns)) : [];
+    const initialTree = worktreeTreeHash(top);
     if (touchedAcceptance.length > 0 && !approveAcceptance) {
       inTx(db, () => {
-        db.prepare("UPDATE runs SET status = 'WAITING_HUMAN', owner_pid = ?, updated_at = ? WHERE run_id = ?").run(
-          process.pid,
-          nowIso(),
-          run!.run_id,
-        );
+        db.prepare("UPDATE runs SET status = 'WAITING_HUMAN', updated_at = ? WHERE run_id = ?").run(nowIso(), run!.run_id);
         recordEvent(db, run!.run_id, "PROTECTED_ACCEPTANCE_MODIFIED", { files: touchedAcceptance });
       });
       const out = {
@@ -541,6 +553,11 @@ function cmdGate(cwd: string, flags: Record<string, string[]>, bools: Set<string
           : `WAITING_HUMAN: protected acceptance tests modified (${touchedAcceptance.join(", ")}). Re-run with --approve-acceptance-change after human approval.`,
       );
       return 4;
+    }
+    if (touchedAcceptance.length > 0 && approveAcceptance) {
+      inTx(db, () => {
+        recordEvent(db, run!.run_id, "ACCEPTANCE_APPROVED", { base_sha: baseSha, tree: initialTree, files: touchedAcceptance });
+      });
     }
 
     const lockHash = lockfilesHash(top);
@@ -561,11 +578,11 @@ function cmdGate(cwd: string, flags: Record<string, string[]>, bools: Set<string
 
     for (const g of gates) {
       const beforeTree = worktreeTreeHash(top);
-      const beforeFp = computeInputFingerprint(beforeTree, specHash, gateDefHash, lockHash);
+      const beforeFp = computeInputFingerprint(beforeTree, baseSha, specHash, gateDefHash, lockHash);
       const exec = runShellOrExec(g.cmd, top, artDir);
       const afterTree = worktreeTreeHash(top);
       const mutatedWorktree = afterTree !== beforeTree;
-      const recordedFp = mutatedWorktree ? `${beforeFp}>${computeInputFingerprint(afterTree, specHash, gateDefHash, lockHash)}` : beforeFp;
+      const recordedFp = mutatedWorktree ? `${beforeFp}>${computeInputFingerprint(afterTree, baseSha, specHash, gateDefHash, lockHash)}` : beforeFp;
 
       const logFile = join(artDir, `gate-${g.name.replace(/[^a-zA-Z0-9._-]/g, "_")}-${Date.now()}.log`);
       writeFileSync(logFile, `CMD: ${JSON.stringify(g.cmd)}\nEXIT: ${exec.rc}\n--- STDOUT ---\n${exec.stdout}\n--- STDERR ---\n${exec.stderr}\n`, "utf8");
@@ -707,13 +724,34 @@ function cmdCheck(cwd: string, flags: Record<string, string[]>, bools: Set<strin
       console.error("No wf run found for this branch.");
       return 1;
     }
-    const baseSha = firstFlag(flags, "--base") || run.base_sha;
+    const reqBase = firstFlag(flags, "--base");
+    if (reqBase && resolveCommitSha(top, reqBase) !== run.base_sha) {
+      throw new Error(`Cannot override --base on existing run ${run.run_id} (fixed base_sha=${run.base_sha}).`);
+    }
+    const baseSha = run.base_sha;
     const specPath = firstFlag(flags, "--spec") ? resolve(cwd, firstFlag(flags, "--spec")!) : run.spec_path;
     const specHash = fileHashOrNone(specPath);
-    const { gates, gateDefHash } = resolveGates(top, baseSha, flags["--cmd"] ?? []);
+    const { gates, gateDefHash, protectedPatterns } = resolveGates(top, baseSha, flags["--cmd"] ?? []);
     const nowTree = worktreeTreeHash(top);
     const lockHash = lockfilesHash(top);
-    const nowFp = computeInputFingerprint(nowTree, specHash, gateDefHash, lockHash);
+    const nowFp = computeInputFingerprint(nowTree, baseSha, specHash, gateDefHash, lockHash);
+
+    const changed = changedFilesSince(top, baseSha);
+    const touchedAcceptance = protectedPatterns.length > 0 ? changed.filter((f) => matchesAny(f, protectedPatterns)) : [];
+    let acceptanceApproved = true;
+    if (touchedAcceptance.length > 0) {
+      const approvals = db
+        .prepare("SELECT payload_json FROM events WHERE run_id = ? AND event_type = 'ACCEPTANCE_APPROVED' ORDER BY id DESC")
+        .all(run.run_id) as Array<{ payload_json: string }>;
+      acceptanceApproved = approvals.some((a) => {
+        try {
+          const p = JSON.parse(a.payload_json) as { base_sha?: string; tree?: string };
+          return p.base_sha === baseSha && p.tree === nowTree;
+        } catch {
+          return false;
+        }
+      });
+    }
 
     const rows = gates.map((g) => {
       const latest = db
@@ -727,12 +765,21 @@ function cmdCheck(cwd: string, flags: Record<string, string[]>, bools: Set<strin
       return { gate: g.name, state: latest.outcome };
     });
 
-    const ok = rows.length > 0 && rows.every((r) => r.state === "PASS" || r.state === "FLAKY_WARNING");
-    const out = { run_id: run.run_id, ok, current_fingerprint: nowFp, gates: rows };
+    const ok = acceptanceApproved && rows.length > 0 && rows.every((r) => r.state === "PASS" || r.state === "FLAKY_WARNING");
+    const out = {
+      run_id: run.run_id,
+      ok,
+      current_fingerprint: nowFp,
+      unapproved_acceptance_tests: acceptanceApproved ? [] : touchedAcceptance,
+      gates: rows,
+    };
     if (asJson) {
       console.log(JSON.stringify(out, null, 2));
     } else {
       for (const r of rows) console.log(`${r.state.padEnd(13)} ${r.gate}`);
+      if (!acceptanceApproved) {
+        console.log(`UNAPPROVED    acceptance tests (${touchedAcceptance.join(", ")})`);
+      }
     }
     return ok ? 0 : 1;
   } finally {
@@ -767,23 +814,39 @@ function cmdStatus(cwd: string, flags: Record<string, string[]>, bools: Set<stri
   }
 }
 
+const ALLOWED_TRANSITIONS: Record<RunStatus, Set<RunStatus>> = {
+  RUNNING: new Set(["GATED", "BLOCKED", "WAITING_HUMAN", "ABORTED"]),
+  GATED: new Set(["RUNNING", "READY_TO_LAND", "LANDED", "ABORTED"]),
+  BLOCKED: new Set(["RUNNING", "WAITING_HUMAN", "ABORTED"]),
+  WAITING_HUMAN: new Set(["RUNNING", "ABORTED"]),
+  READY_TO_LAND: new Set(["RUNNING", "LANDED", "ABORTED"]),
+  LANDED: new Set([]),
+  ABORTED: new Set([]),
+};
+
 function cmdState(pos: string[], flags: Record<string, string[]>): number {
   if (pos.length < 2) throw new Error("Usage: wf state <run_id> <STATUS> [--reason <text>]");
-  const [runId, nextStatus] = pos;
-  if (!VALID_STATUSES.has(nextStatus)) {
-    throw new Error(`Invalid status: ${nextStatus}. Allowed: ${[...VALID_STATUSES].join(", ")}`);
+  const [runId, rawNext] = pos;
+  if (!VALID_STATUSES.has(rawNext)) {
+    throw new Error(`Invalid status: ${rawNext}. Allowed: ${[...VALID_STATUSES].join(", ")}`);
   }
-  const reason = firstFlag(flags, "--reason") || "";
+  const nextStatus = rawNext as RunStatus;
+  const reason = (firstFlag(flags, "--reason") || "").trim();
   const db = openDb();
   try {
     const run = getRun(db, runId);
     if (!run) throw new Error(`Unknown run_id: ${runId}`);
+    if (!ALLOWED_TRANSITIONS[run.status].has(nextStatus)) {
+      throw new Error(`Invalid transition: ${run.status} -> ${nextStatus}`);
+    }
+    if (run.status === "WAITING_HUMAN" && nextStatus === "RUNNING" && !reason) {
+      throw new Error("Transitioning from WAITING_HUMAN to RUNNING requires --reason <text>.");
+    }
     const resetRetries = nextStatus === "RUNNING" && (run.status === "WAITING_HUMAN" || run.status === "BLOCKED");
     inTx(db, () => {
-      db.prepare("UPDATE runs SET status = ?, retry_count = ?, owner_pid = ?, updated_at = ? WHERE run_id = ?").run(
+      db.prepare("UPDATE runs SET status = ?, retry_count = ?, updated_at = ? WHERE run_id = ?").run(
         nextStatus,
         resetRetries ? 0 : run.retry_count,
-        process.pid,
         nowIso(),
         runId,
       );

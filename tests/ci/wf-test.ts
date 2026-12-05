@@ -193,11 +193,17 @@ test("E1-3: retry limit exhaustion transitions to WAITING_HUMAN, records FRICTIO
     assert.equal(g3.rc, 3);
     assert.equal(JSON.parse(g3.stdout).reason, "retry_limit_reached");
 
-    // Human resets state -> retries reset and gate passes
+    // Cannot bypass WAITING_HUMAN via direct transition to LANDED/GATED or RUNNING without --reason
+    assert.equal(runWf(env.repo, env.stateDir, ["state", "r3", "LANDED"]).rc, 2);
+    assert.equal(runWf(env.repo, env.stateDir, ["state", "r3", "GATED"]).rc, 2);
+    assert.equal(runWf(env.repo, env.stateDir, ["state", "r3", "RUNNING"]).rc, 2);
+
+    // Human resets state with --reason -> retries reset and gate passes
     assert.equal(runWf(env.repo, env.stateDir, ["state", "r3", "RUNNING", "--reason", "human fixed root cause"]).rc, 0);
     const g4 = runWf(env.repo, env.stateDir, ["gate", "--run-id", "r3", "--json"]);
     assert.equal(g4.rc, 0);
     assert.equal(JSON.parse(g4.stdout).status, "GATED");
+    assert.equal(runWf(env.repo, env.stateDir, ["state", "r3", "LANDED"]).rc, 0);
   } finally {
     env.cleanup();
   }
@@ -262,10 +268,23 @@ test("E1-5: path_addons are strictly additive, artifacts stay outside worktree, 
     assert.equal(gBlocked.rc, 4);
     assert.equal(JSON.parse(gBlocked.stdout).status, "WAITING_HUMAN");
 
-    // Approve explicitly -> passes
+    // Committing the acceptance test change and passing --base HEAD must NOT bypass detection
+    const gitAdd = spawnSync("git", ["-C", env.repo, "add", "tests/acceptance/main.test.js"], { encoding: "utf8" });
+    assert.equal(gitAdd.status, 0);
+    const gitCommit = spawnSync("git", ["-C", env.repo, "commit", "-m", "touch acceptance"], { encoding: "utf8" });
+    assert.equal(gitCommit.status, 0);
+    assert.equal(runWf(env.repo, env.stateDir, ["gate", "--run-id", "r5", "--base", "HEAD", "--json"]).rc, 2);
+    assert.equal(runWf(env.repo, env.stateDir, ["check", "--run-id", "r5", "--base", "HEAD", "--json"]).rc, 2);
+    // check also fails until acceptance test change is approved
+    const chkUnapproved = runWf(env.repo, env.stateDir, ["check", "--run-id", "r5", "--json"]);
+    assert.equal(chkUnapproved.rc, 1);
+    assert.deepEqual(JSON.parse(chkUnapproved.stdout).unapproved_acceptance_tests, ["tests/acceptance/main.test.js"]);
+
+    // Approve explicitly -> passes gate and check
     const gOk = runWf(env.repo, env.stateDir, ["gate", "--run-id", "r5", "--approve-acceptance-change", "--json"]);
     assert.equal(gOk.rc, 0);
     assert.equal(JSON.parse(gOk.stdout).status, "GATED");
+    assert.equal(runWf(env.repo, env.stateDir, ["check", "--run-id", "r5", "--json"]).rc, 0);
 
     // Report aggregates accurately
     const rep = runWf(env.repo, env.stateDir, ["report", "--json"]);
