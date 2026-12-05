@@ -2,6 +2,9 @@
 set -euo pipefail
 dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if command -v node >/dev/null 2>&1; then
-  exec node "$dir/wf.ts" "$@"
+  major="$(node -p 'parseInt(process.versions.node, 10)' 2>/dev/null || printf '0')"
+  if [ "$major" -ge 26 ] 2>/dev/null; then
+    exec node "$dir/wf.ts" "$@"
+  fi
 fi
 exec mise exec node@26 -- node "$dir/wf.ts" "$@"
