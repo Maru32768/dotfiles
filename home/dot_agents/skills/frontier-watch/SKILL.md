@@ -37,7 +37,7 @@ X Searchは、取得した投稿1,000件で$5、プロフィール1,000件で$10
 3. 本文、出典、費用を取り出す。jqが動かなければ`mise x jq@latest -- jq`にする。
 
    ```bash
-   jq -r '(.output[] | select(.type == "message") | .content[] | .text, ([.annotations[]?.url] | unique | .[])), "cost_usd=\(.usage.cost_in_usd_ticks / 1e10)"' res.json
+   jq -r '(.output[] | select(.type == "message") | .content[] | .text, ([.annotations[]?.url] | unique | .[])), "cost_usd=\(.usage.cost_in_usd_ticks // null | if . then . / 1e10 else "unknown" end)"' res.json
    ```
 
 出典の無い要約の点は捨てる。本文に書かれたURLと出典の注釈(`annotations`)が別の投稿を指す点は、確かめられないものとして、レポートの｢読めなかったもの｣に回す。
