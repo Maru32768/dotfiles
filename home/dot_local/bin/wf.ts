@@ -440,8 +440,8 @@ function cmdInit(cwd: string, flags: Record<string, string[]>, asJson: boolean):
     inTx(db, () => {
       db.prepare(
         `INSERT INTO runs(run_id, stack_id, repo_root, branch, base_sha, status, spec_path, spec_hash, gate_def_hash, risk, retry_count, max_retries, owner_pid, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, 'RUNNING', ?, ?, ?, ?, 0, ?, ?, ?, ?)`,
-      ).run(runId, stackId, top, branch, baseSha, specPath, specHash, gateDefHash, risk, maxRetries, process.pid, ts, ts);
+         VALUES (?, ?, ?, ?, ?, 'RUNNING', ?, ?, ?, ?, 0, ?, 0, ?, ?)`,
+      ).run(runId, stackId, top, branch, baseSha, specPath, specHash, gateDefHash, risk, maxRetries, ts, ts);
       recordEvent(db, runId, "INIT", { repo_root: top, branch, base_sha: baseSha, risk, max_retries: maxRetries, spec_path: specPath });
     });
     const out = { run_id: runId, status: "RUNNING", repo_root: top, branch, base_sha: baseSha, spec_hash: specHash, gate_def_hash: gateDefHash };
@@ -525,14 +525,21 @@ function cmdGate(cwd: string, flags: Record<string, string[]>, bools: Set<string
       run = latestRunForRepo(db, top, branch)!;
     }
 
-    // Recover from stale owner crash automatically
-    const staleOwner = run.status === "RUNNING" && run.owner_pid !== process.pid && !isPidAlive(run.owner_pid);
-    if (staleOwner) {
-      inTx(db, () => {
-        recordEvent(db, run!.run_id, "RECOVERED_STALE_OWNER", { previous_pid: run!.owner_pid, new_pid: process.pid });
-        db.prepare("UPDATE runs SET owner_pid = ?, updated_at = ? WHERE run_id = ?").run(process.pid, nowIso(), run!.run_id);
-      });
-    }
+    // Claim active execution lock atomically: reject live concurrent owner, recover dead crashed owner
+    let lockClaimed = false;
+    inTx(db, () => {
+      const fresh = getRun(db, run!.run_id)!;
+      if (fresh.owner_pid > 0 && fresh.owner_pid !== process.pid) {
+        if (isPidAlive(fresh.owner_pid)) {
+          throw new Error(`Another wf gate process (pid=${fresh.owner_pid}) is already running for run ${fresh.run_id}.`);
+        }
+        recordEvent(db, fresh.run_id, "RECOVERED_STALE_OWNER", { previous_pid: fresh.owner_pid, new_pid: process.pid });
+      }
+      db.prepare("UPDATE runs SET owner_pid = ?, updated_at = ? WHERE run_id = ?").run(process.pid, nowIso(), fresh.run_id);
+      lockClaimed = true;
+    });
+
+    try {
 
     // Block whenever retry budget is exhausted, regardless of status manipulation
     if (run.retry_count >= run.max_retries) {
@@ -720,8 +727,8 @@ function cmdGate(cwd: string, flags: Record<string, string[]>, bools: Set<string
 
     inTx(db, () => {
       db.prepare(
-        `UPDATE runs SET status = ?, spec_path = ?, spec_hash = ?, gate_def_hash = ?, retry_count = ?, owner_pid = ?, updated_at = ? WHERE run_id = ?`,
-      ).run(nextStatus, specPath, specHash, gateDefHash, nextRetry, process.pid, nowIso(), run!.run_id);
+        `UPDATE runs SET status = ?, spec_path = ?, spec_hash = ?, gate_def_hash = ?, retry_count = ?, owner_pid = 0, updated_at = ? WHERE run_id = ?`,
+      ).run(nextStatus, specPath, specHash, gateDefHash, nextRetry, nowIso(), run!.run_id);
       if (nextRetry >= run!.max_retries && anyTestFailed) {
         recordEvent(db, run!.run_id, "FRICTION", { kind: "RETRY_LIMIT_REACHED", retry_count: nextRetry, max_retries: run!.max_retries });
       }
@@ -753,6 +760,15 @@ function cmdGate(cwd: string, flags: Record<string, string[]>, bools: Set<string
     if (nextStatus === "BLOCKED") return 2;
     if (nextStatus === "WAITING_HUMAN") return 3;
     return 1;
+    } finally {
+      if (lockClaimed && run) {
+        try {
+          db.prepare("UPDATE runs SET owner_pid = 0 WHERE run_id = ? AND owner_pid = ?").run(run.run_id, process.pid);
+        } catch {
+          // ignore cleanup failure on exit
+        }
+      }
+    }
   } finally {
     db.close();
   }
@@ -845,7 +861,7 @@ function cmdStatus(cwd: string, flags: Record<string, string[]>, bools: Set<stri
       console.log(asJson ? JSON.stringify({ found: false }) : "No wf run found.");
       return 1;
     }
-    const staleOwner = run.status === "RUNNING" && !isPidAlive(run.owner_pid);
+    const staleOwner = run.owner_pid > 0 && !isPidAlive(run.owner_pid);
     const gates = db
       .prepare("SELECT gate_name, outcome, exit_code, duration_ms, created_at FROM gate_results WHERE run_id = ? ORDER BY id DESC LIMIT 20")
       .all(run.run_id);

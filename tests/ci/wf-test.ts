@@ -229,6 +229,18 @@ test("E1-4: crash recovery with stale dead owner_pid in SQLite recovers cleanly 
   const env = makeTempRepo();
   try {
     assert.equal(runWf(env.repo, env.stateDir, ["init", "--run-id", "r4", "--json"]).rc, 0);
+    // Idle run after init must NOT report a false-positive stale owner
+    const stClean = runWf(env.repo, env.stateDir, ["status", "--run-id", "r4", "--json"]);
+    assert.equal(stClean.rc, 0);
+    assert.equal(JSON.parse(stClean.stdout).stale_owner_detected, false);
+
+    // Live active owner_pid blocks concurrent wf gate
+    const dbLive = new DatabaseSync(join(env.stateDir, "wf.sqlite"));
+    dbLive.prepare("UPDATE runs SET owner_pid = ? WHERE run_id = 'r4'").run(process.pid);
+    dbLive.close();
+    const gBusy = runWf(env.repo, env.stateDir, ["gate", "--run-id", "r4", "--json"]);
+    assert.equal(gBusy.rc, 2);
+
     // Simulate crashed process by writing a guaranteed-dead PID into sqlite directly
     const db = new DatabaseSync(join(env.stateDir, "wf.sqlite"));
     db.prepare("UPDATE runs SET owner_pid = 99999999 WHERE run_id = 'r4'").run();
@@ -241,6 +253,10 @@ test("E1-4: crash recovery with stale dead owner_pid in SQLite recovers cleanly 
     const g = runWf(env.repo, env.stateDir, ["gate", "--run-id", "r4", "--json"]);
     assert.equal(g.rc, 0);
     assert.equal(JSON.parse(g.stdout).status, "GATED");
+
+    // After normal completion, owner_pid is cleared back to 0
+    const stAfter = runWf(env.repo, env.stateDir, ["status", "--run-id", "r4", "--json"]);
+    assert.equal(JSON.parse(stAfter.stdout).stale_owner_detected, false);
 
     const db2 = new DatabaseSync(join(env.stateDir, "wf.sqlite"));
     const ev = db2.prepare("SELECT event_type FROM events WHERE run_id = 'r4' AND event_type = 'RECOVERED_STALE_OWNER'").get();
