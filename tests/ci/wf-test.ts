@@ -276,3 +276,25 @@ test("E1-5: path_addons are strictly additive, artifacts stay outside worktree, 
     env.cleanup();
   }
 });
+
+test("E1-6: same-second same-size edit across a second boundary does not trigger false worktree mutation", () => {
+  const env = makeTempRepo();
+  try {
+    // Same byte length as initial ui/view.js (21 bytes), written immediately after initial commit
+    writeFileSync(join(env.repo, "ui", "view.js"), "export const ui = 2;\n", "utf8");
+    assert.equal(runWf(env.repo, env.stateDir, ["init", "--run-id", "r6", "--json"]).rc, 0);
+
+    // Gate spans >1s so beforeTree and afterTree cross a whole-second boundary
+    const sleepCmd = `sleep=${process.execPath} -e "Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1100)"`;
+    const g = runWf(env.repo, env.stateDir, ["gate", "--run-id", "r6", "--cmd", sleepCmd, "--json"]);
+    assert.equal(g.rc, 0, g.stdout || g.stderr);
+    const parsed = JSON.parse(g.stdout);
+    assert.equal(parsed.status, "GATED");
+    assert.equal(
+      parsed.results.every((r: { outcome: string }) => r.outcome === "PASS"),
+      true,
+    );
+  } finally {
+    env.cleanup();
+  }
+});

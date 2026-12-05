@@ -8,7 +8,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir, platform, arch, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -195,6 +195,10 @@ function worktreeTreeHash(top: string): string {
   try {
     if (existsSync(realIdx)) {
       copyFileSync(realIdx, tmpIdx);
+      // Preserve index mtime (floored to whole seconds so it never rounds up across a second boundary)
+      // so git's racy-git check still rereads same-second, same-size edits made right after commit.
+      const st = statSync(realIdx);
+      utimesSync(tmpIdx, Math.floor(st.atimeMs / 1000), Math.floor(st.mtimeMs / 1000));
     }
     const env = { ...process.env, GIT_INDEX_FILE: tmpIdx };
     const add = spawnSync("git", ["-C", top, "-c", "advice.addEmbeddedRepo=false", "add", "-A"], {
