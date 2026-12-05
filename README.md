@@ -82,6 +82,7 @@ CI で確かめられない WSL の挙動は、`lab.ps1 restore-test` で実物�
 | [docs/codex.md](docs/codex.md) | Codex の設定 |
 | [docs/skills.md](docs/skills.md) | エージェントのスキルの管理 |
 | [docs/agentic-workflow.md](docs/agentic-workflow.md) | エージェントの開発の流れと、それを決めた根拠、測り直す手順 |
+| [docs/wf.md](docs/wf.md) | 着地前決定論ゲート`wf`の使い方、`.wf/gates.json`の書き方、終了コードと対処 |
 | [docs/agent.md](docs/agent.md) | エージェント用の環境と隔離 |
 | [docs/research.md](docs/research.md) | Web を読ませる調べもの用の環境と、LAN への通信の制限 |
 | [docs/secrets.md](docs/secrets.md) | APIキーの扱い(1Passwordと`op-run`) |
