@@ -66,7 +66,14 @@ Gitが無ければ`winget`で入れ、リポジトリを`~\dotfiles`にcloneす�
 | スキル | WSL と同じもの (`docs/skills.md`) |
 | Codex の設定 | Windows だけ (`docs/codex.md`) |
 | `.gnupg/gpg-agent.conf` | キャッシュ時間の行だけ。WSL と同じ値 (`docs/gpg.md`) |
+| `.wslconfig` | WSL2のメモリ･CPU上限と`autoMemoryReclaim=gradual`(空きメモリの自動返還) |
 | `.tmux.conf`, `.ssh` など | 管理しない (`home/.chezmoiignore`) |
+
+任意で、不要なスタートアップ常駐の無効化と安全なバックグラウンドサービスの軽量化を適用できる(`-DryRun`で確認、`-Revert`で復元)。HKLM側のスタートアップとサービスも対象にするため、管理者PowerShellで実行する。
+
+```powershell
+powershell -ExecutionPolicy Bypass -File provision\windows-optimize.ps1
+```
 
 Windows ではシステムの `PATH` がユーザーの `PATH` より先に来るので、`C:\Program Files\Go` などが mise より優先される。Git Bash と PowerShell では profile で mise を優先するが、IDE のように profile を読まないプロセスにはシステムのものが見える。
 

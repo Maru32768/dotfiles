@@ -97,6 +97,12 @@ jobs:
       - name: lab.ps1 run のテスト
         shell: pwsh
         run: .\tests\ci\lab-run-test.ps1
+      - name: windows-optimizeのテスト(5.1)
+        shell: powershell
+        run: .\tests\ci\windows-optimize-test.ps1
+      - name: windows-optimizeのテスト(pwsh)
+        shell: pwsh
+        run: .\tests\ci\windows-optimize-test.ps1
       - name: PSScriptAnalyzer
         shell: pwsh
         run: |
