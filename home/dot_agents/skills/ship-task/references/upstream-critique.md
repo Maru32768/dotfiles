@@ -5,7 +5,7 @@
 ## 実行方式
 
 1. まず単一モデルで仕様･設計ドラフト(背景･制約･選択案･トレードオフ･未決事項)を1本にまとめる。
-2. ドラフトに対し、**FableとCodex Astraの2モデルを並列で1ラウンドだけ**当てて独立批判させる(約2分)。影響が大きく時間に余裕がある案件のみ、**Antigravity Carbon(約7〜10分)**を3人目として追加する。
+2. ドラフトに対し、**FableとCodex Astraの2モデルを並列で1ラウンドだけ**当てて独立批判させる(約2分)。影響が大きく時間に余裕がある個人環境(Antigravityが利用可能)のみ、**Antigravity Carbon(約7〜10分)**を3人目として追加する。T3 Code環境では`references/t3-orchestration.md`に従い`delegate_task`で並列実行し、`orchestrator_capabilities`で無効なプロバイダ(業務環境のAntigravityや未設定のCodex)は除外する(Claudeへ委譲する際は`ponytail`の簡略化バイアスを打ち消す指示を添える)。
 3. 不可逆なアーキテクチャ分岐で1案の修正では形が定まらない場合のみ、`arena`で複数ドラフトを並列比較する。
 
 ## 出力4分類の統一
