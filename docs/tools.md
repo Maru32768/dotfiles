@@ -35,7 +35,7 @@ mise 本体は `MISE_VERSION` と `$MiseVersion` を書き換える。ずれて�
 
 ## T3 Codeのバージョン管理
 
-T3 Code CLI(`t3`)は`home/.chezmoidata/t3code.toml`で安定版のバージョンを固定し、`home/run_onchange_after_60-t3-code.{sh,ps1}.tmpl`が公式インストーラー(`T3CODE_VERSION`指定、GitHub Releasesの`SHA256SUMS`検証付き)でWindows･Linux･macOS(Apple Silicon)の`main`環境へ導入する(`agent`･`research`には入れない)。DesktopアプリはWindowsを`packages/winget.json`(`T3Tools.T3Code`)、macOSを`packages/Brewfile`(`cask "t3-code"`)で導入する。
+T3 Code CLI(`t3`)は`home/.chezmoidata/t3code.toml`で安定版のバージョンを固定し、`home/run_onchange_after_60-t3-code.{sh,ps1}.tmpl`が公式インストーラー(`T3CODE_VERSION`指定、GitHub Releasesの`SHA256SUMS`検証付き)でWindows･Linux･macOS(Apple Silicon)の`main`環境へ導入する(`agent`･`research`には入れない)。同じスクリプトがDesktopアプリも導入する(Windowsは`winget`で`T3Tools.T3Code`、macOSは`brew --cask t3-code`、WSLではないLinuxの`desktop`は対話端末またはパスワードなし`sudo`が可能なときにGitHub Releasesの`.deb`を`sudo apt-get install`で導入。`packages/winget.json`と`packages/Brewfile`にも併記する)。Desktopアプリは自身の自動更新やレジストリ反映の遅延があるため、未導入時は導入し、版更新時はベストエフォートで追従する。
 
 `.github/workflows/update-t3-code.yml`が週1回(日曜5:00 JST)に`provision/update-t3-code.sh`を実行し、新しい安定版リリースがあれば`bot/update-t3-code`ブランチとPRを作る。スキル更新(`docs/skills.md`)と同様にリリースノートとcompare URLを確認し、手元で署名して取り込む。
 

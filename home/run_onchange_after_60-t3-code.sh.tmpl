@@ -1,5 +1,6 @@
 #!/bin/bash
-# T3 Code CLI(t3)を指定バージョンで導入する。バージョンが変わったら再実行される:
+# T3 Code CLI(t3)を指定バージョンで導入し、対応環境ではDesktopアプリも導入する。
+# バージョンが変わったら再実行される:
 # version: {{ .t3code.version }}
 set -euo pipefail
 
@@ -9,8 +10,45 @@ current=""
 if [ -x "$HOME/.local/bin/t3" ]; then
   current="$("$HOME/.local/bin/t3" --version 2>/dev/null | awk '{print $2}' | sed 's/^v//' || true)"
 fi
-if [ "$current" = "$version" ] && [ -f "$marker" ] && [ "$(cat "$marker")" = "$version" ]; then
-  exit 0
+if [ "$current" != "$version" ] || [ ! -f "$marker" ] || [ "$(cat "$marker")" != "$version" ]; then
+  curl -fsSL https://t3.codes/install.sh | T3CODE_VERSION="$version" sh
 fi
+{{- if eq .chezmoi.os "darwin" }}
 
-curl -fsSL https://t3.codes/install.sh | T3CODE_VERSION="$version" sh
+if command -v brew >/dev/null 2>&1; then
+  if brew list --cask t3-code >/dev/null 2>&1; then
+    installed_cask="$(brew list --cask --versions t3-code 2>/dev/null | awk '{print $2}' || true)"
+    if [ "$installed_cask" != "$version" ]; then
+      # Homebrew Caskの反映遅延やアプリ自身の自動更新があるため失敗時は止めない
+      brew upgrade --cask t3-code || true
+    fi
+  elif [ ! -d "/Applications/T3 Code (Beta).app" ] && [ ! -d "/Applications/T3 Code.app" ]; then
+    brew install --cask t3-code
+  fi
+fi
+{{- else if eq (get . "host" | default "") "desktop" }}
+
+deb_arch="$(dpkg --print-architecture 2>/dev/null || true)"
+if [ "$deb_arch" = amd64 ] || [ "$deb_arch" = arm64 ]; then
+  dpkg_info="$(dpkg-query -W -f='${Status}\t${Version}\n' t3code 2>/dev/null || true)"
+  need_deb=true
+  if [[ "$dpkg_info" == "install ok installed"$'\t'* ]]; then
+    installed_ver="${dpkg_info#*$'\t'}"
+    if dpkg --compare-versions "$installed_ver" ge "$version" 2>/dev/null; then
+      need_deb=false
+    fi
+  fi
+  if $need_deb; then
+    if [ -t 0 ] || sudo -n true 2>/dev/null; then
+      tmp_deb="$(mktemp -d)"
+      chmod 755 "$tmp_deb"
+      trap 'rm -rf "$tmp_deb"' EXIT
+      deb_file="${tmp_deb}/T3-Code-${version}-${deb_arch}.deb"
+      curl -fsSL "https://github.com/pingdotgg/t3code/releases/download/v${version}/T3-Code-${version}-${deb_arch}.deb" -o "$deb_file"
+      sudo apt-get install -y "$deb_file"
+    else
+      echo "T3 Code Desktop (.deb)の導入は対話端末でchezmoi applyを実行するとsudoで行います"
+    fi
+  fi
+fi
+{{- end }}

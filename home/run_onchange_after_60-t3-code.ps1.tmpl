@@ -1,4 +1,5 @@
-# Installs the pinned T3 Code CLI (t3). Runs again when the version changes:
+# Installs the pinned T3 Code CLI (t3) and ensures the Desktop app is installed
+# via winget. Runs again when the version changes:
 # version: {{ .t3code.version }}
 $ErrorActionPreference = 'Stop'
 
@@ -12,18 +13,31 @@ if (Test-Path -LiteralPath $t3Cmd) {
         $current = $Matches[1]
     }
 }
-if (($current -eq $version) -and (Test-Path -LiteralPath $marker) -and ((Get-Content -Raw -LiteralPath $marker).Trim() -eq $version)) {
-    exit 0
-}
-
-$prevVersion = $env:T3CODE_VERSION
-$env:T3CODE_VERSION = $version
-try {
-    Invoke-RestMethod -Uri 'https://t3.codes/install.ps1' | Invoke-Expression
-} finally {
-    if ($null -eq $prevVersion) {
-        Remove-Item Env:T3CODE_VERSION -ErrorAction SilentlyContinue
-    } else {
-        $env:T3CODE_VERSION = $prevVersion
+if (($current -ne $version) -or -not (Test-Path -LiteralPath $marker) -or ((Get-Content -Raw -LiteralPath $marker).Trim() -ne $version)) {
+    $prevVersion = $env:T3CODE_VERSION
+    $env:T3CODE_VERSION = $version
+    try {
+        Invoke-RestMethod -Uri 'https://t3.codes/install.ps1' | Invoke-Expression
+    } finally {
+        if ($null -eq $prevVersion) {
+            Remove-Item Env:T3CODE_VERSION -ErrorAction SilentlyContinue
+        } else {
+            $env:T3CODE_VERSION = $prevVersion
+        }
     }
 }
+
+if (Get-Command winget -ErrorAction SilentlyContinue) {
+    $listOut = (& winget list --id T3Tools.T3Code --exact --accept-source-agreements --disable-interactivity 2>$null | Out-String)
+    if ($listOut -notmatch '\bT3Tools\.T3Code\b') {
+        & winget install --id T3Tools.T3Code --exact --accept-source-agreements --accept-package-agreements --disable-interactivity
+        if ($LASTEXITCODE -ne 0) {
+            throw "winget install T3Tools.T3Code failed: $LASTEXITCODE"
+        }
+    } elseif ($listOut -notmatch [regex]::Escape($version)) {
+        # Best-effort upgrade: winget manifests can lag behind GitHub Releases and the app also auto-updates.
+        & winget upgrade --id T3Tools.T3Code --exact --accept-source-agreements --accept-package-agreements --disable-interactivity | Out-Null
+        $global:LASTEXITCODE = 0
+    }
+}
+exit 0
