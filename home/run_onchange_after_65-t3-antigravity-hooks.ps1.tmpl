@@ -1,6 +1,8 @@
 # T3 Code isolates Antigravity under ~/.t3/userdata/providers/antigravity/<id>
 # and does not copy hooks.json from ~/.gemini/config/. Sync hooks.json to any
 # existing T3 Antigravity profiles. No-op when none exist.
+# hooks.json: {{ includeTemplate "dot_gemini/config/hooks.json.tmpl" . | sha256sum }}
+# profiles: {{ glob (joinPath .chezmoi.homeDir ".t3" "userdata" "providers" "antigravity" "*") | sortAlpha | join "," }}
 $ErrorActionPreference = 'Stop'
 
 $src = Join-Path $HOME '.gemini\config\hooks.json'

@@ -129,7 +129,7 @@ Claude Code(`Bash`/`Edit`/`Write`)、Codex(`Bash`/`apply_patch`)、Antigravity(`
 |---|---|---|
 | Claude Code | `~/.claude/settings.json`(`home/.claude-settings.json`) | `Bash`、`Edit`、`Write` |
 | Codex | `~/.codex/hooks.json`(`home/dot_codex/hooks.json.tmpl`) | `Bash`、`apply_patch` |
-| Antigravity | `~/.gemini/config/hooks.json`(`home/dot_gemini/config/hooks.json.tmpl`)およびT3 Codeプロファイル同期(`home/run_after_65-t3-antigravity-hooks.*`) | `run_command`、`edit_file`、`write_file`、`replace_file_content`、`multi_replace_file_content`、`write_to_file` |
+| Antigravity | `~/.gemini/config/hooks.json`(`home/dot_gemini/config/hooks.json.tmpl`)およびT3 Codeプロファイル同期(`home/run_onchange_after_65-t3-antigravity-hooks.*`) | `run_command`、`edit_file`、`write_file`、`replace_file_content`、`multi_replace_file_content`、`write_to_file` |
 
 | 種類 | 例 |
 |---|---|

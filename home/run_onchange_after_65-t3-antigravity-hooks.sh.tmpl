@@ -1,6 +1,8 @@
 #!/bin/bash
 # T3 CodeのAntigravityプロファイルはhooks.jsonを~/.gemini/config/から自動コピーしないため、
 # 既存のプロファイルへhooks.jsonを同期する。プロファイルが無ければ何もしない。
+# hooks.json: {{ includeTemplate "dot_gemini/config/hooks.json.tmpl" . | sha256sum }}
+# profiles: {{ glob (joinPath .chezmoi.homeDir ".t3" "userdata" "providers" "antigravity" "*") | sortAlpha | join "," }}
 set -euo pipefail
 
 src="$HOME/.gemini/config/hooks.json"
