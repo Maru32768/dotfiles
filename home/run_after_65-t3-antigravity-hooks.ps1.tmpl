@@ -1,0 +1,33 @@
+# T3 Code isolates Antigravity under ~/.t3/userdata/providers/antigravity/<id>
+# and does not copy hooks.json from ~/.gemini/config/. Sync hooks.json to any
+# existing T3 Antigravity profiles. No-op when none exist.
+$ErrorActionPreference = 'Stop'
+
+$src = Join-Path $HOME '.gemini\config\hooks.json'
+$base = Join-Path $HOME '.t3\userdata\providers\antigravity'
+if (-not (Test-Path -LiteralPath $src) -or -not (Test-Path -LiteralPath $base)) {
+    exit 0
+}
+
+$srcContent = [System.IO.File]::ReadAllBytes($src)
+foreach ($profile in Get-ChildItem -LiteralPath $base -Directory -ErrorAction SilentlyContinue) {
+    $cfgDir = Join-Path $profile.FullName 'config'
+    $dst = Join-Path $cfgDir 'hooks.json'
+    New-Item -ItemType Directory -Force -Path $cfgDir | Out-Null
+    $same = $false
+    if (Test-Path -LiteralPath $dst) {
+        $dstContent = [System.IO.File]::ReadAllBytes($dst)
+        $same = ($srcContent.Length -eq $dstContent.Length)
+        if ($same) {
+            for ($i = 0; $i -lt $srcContent.Length; $i++) {
+                if ($srcContent[$i] -ne $dstContent[$i]) {
+                    $same = $false
+                    break
+                }
+            }
+        }
+    }
+    if (-not $same) {
+        Copy-Item -LiteralPath $src -Destination $dst -Force
+    }
+}

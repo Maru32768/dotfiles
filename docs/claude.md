@@ -6,7 +6,7 @@ Windows と WSL で同じ設定を使うため、共通部分を chezmoi で管�
 |---|---|
 | `home/.claude-settings.json` | 共通の設定 (プラグイン、マーケットプレイス、フックなど) |
 | `home/dot_claude/modify_settings.json` | 共通の設定を `settings.json` へマージする (chezmoi のテンプレートなので両 OS で動く)。review-loopが台帳を置くディレクトリへの許可も足す(「review-loopの台帳の置き場」) |
-| `home/.agent-instructions.md` | Claude Code(`~/.claude/CLAUDE.md`)、Codex(`~/.codex/AGENTS.md`)、Antigravity(`~/.gemini/config/AGENTS.md`)で共有するユーザー全体の指示の正本。dotfilesでの設定管理、日本語の表記、タスクの進め方、コードコメント、コミットとレビューの決まり、技術的な知見の記録を提案する決まりを書く。`agent`には置かない |
+| `home/.agent-instructions.md` | Claude Code(`~/.claude/CLAUDE.md`)、Codex(`~/.codex/AGENTS.md`)、Antigravity(`~/.gemini/AGENTS.md`と`~/.gemini/config/AGENTS.md`)で共有するユーザー全体の指示の正本。dotfilesでの設定管理、日本語の表記、タスクの進め方、コードコメント、コミットとレビューの決まり、技術的な知見の記録を提案する決まりを書く。`agent`には置かない |
 | `home/dot_claude/CLAUDE.md.tmpl` | `home/.agent-instructions.md`を展開し、末尾に`@~/.claude/pstack-models.md`を足す |
 | `home/dot_claude/rules/` | 環境で変わる指示(「環境で変わる指示」)。`agent`には置かない |
 | `home/dot_claude/pstack-models.md` | pstack のロールごとのモデル。`/setup-pstack` が書き、`CLAUDE.md` の `@` 行で読み込む |
@@ -99,7 +99,7 @@ compactが増えると、序盤の細かい指示が要約で落ちやすくな�
 
 ## 使用量の記録
 
-新しいセッションを始めるたびに、`home/.claude-settings.json`のSessionStartのフックが、`usage-log collect`をバックグラウンド(`async`)で動かす。Claude Codeがセッションのログを30日で消すので、このコマンドはログが消える前に、API呼び出しごとのトークン数と、その時刻やスキルなどの属性を`~/.local/state/usage/usage.sqlite3`に写す。会話の中身は写さない。Codexの記録(`~/.codex/sessions`と`archived_sessions`)も同じように写す。集計には`usage-log report`を使う(`docs/tools.md`)。
+新しいセッションを始めるたびに、`home/.claude-settings.json`と`home/dot_codex/hooks.json.tmpl`のSessionStartフックが、`usage-log collect`をバックグラウンドで動かす(Claude Codeは`async: true`、Codexは切り離したバックグラウンドプロセスで起動)。AntigravityはT3 Code標準のUsage機能を使う。Claude Codeがセッションのログを30日で消すので、このコマンドはログが消える前に、API呼び出しごとのトークン数と、その時刻やスキルなどの属性を`~/.local/state/usage/usage.sqlite3`に写す。会話の中身は写さない。Codexの記録(`~/.codex/sessions`と`archived_sessions`)も同じように写す。集計には`usage-log report`を使う(`docs/tools.md`)。
 
 - 初回は残っているログを全部読むので、数分かかる(2026-11-14に約1,900ファイルで約2分)。2回目からは、新しいログと、大きさか更新時刻が変わったログだけを読む。
 - 非同期のフックの失敗は画面に出ない。uvが見つからないときも、記録が増えないだけになる。記録が増えているかは、`usage-log report --by day`で確かめる。
@@ -129,7 +129,7 @@ Claude Code(`Bash`/`Edit`/`Write`)、Codex(`Bash`/`apply_patch`)、Antigravity(`
 |---|---|---|
 | Claude Code | `~/.claude/settings.json`(`home/.claude-settings.json`) | `Bash`、`Edit`、`Write` |
 | Codex | `~/.codex/hooks.json`(`home/dot_codex/hooks.json.tmpl`) | `Bash`、`apply_patch` |
-| Antigravity | `~/.gemini/config/hooks.json`(`home/dot_gemini/config/hooks.json.tmpl`) | `run_command`、`edit_file`、`write_file`、`replace_file_content`、`multi_replace_file_content`、`write_to_file` |
+| Antigravity | `~/.gemini/config/hooks.json`(`home/dot_gemini/config/hooks.json.tmpl`)およびT3 Codeプロファイル同期(`home/run_after_65-t3-antigravity-hooks.*`) | `run_command`、`edit_file`、`write_file`、`replace_file_content`、`multi_replace_file_content`、`write_to_file` |
 
 | 種類 | 例 |
 |---|---|

@@ -115,6 +115,11 @@ type replacementChunk struct {
 	EndLine            int    `json:"EndLine"`
 }
 
+type editPair struct {
+	Target      string `json:"Target"`
+	Replacement string `json:"Replacement"`
+}
+
 type toolCall struct {
 	// Claude Code / Codex 形式
 	Cwd       string `json:"cwd"`
@@ -144,6 +149,8 @@ type toolCall struct {
 			CodeContent       string             `json:"CodeContent"`
 			Target            string             `json:"Target"`
 			Replacement       string             `json:"Replacement"`
+			Edits             []editPair         `json:"Edits"`
+			Append            bool               `json:"Append"`
 			AllowMultiple     bool               `json:"AllowMultiple"`
 			ReplacementChunks []replacementChunk `json:"ReplacementChunks"`
 		} `json:"args"`
@@ -555,7 +562,19 @@ func reportAntigravityPostTool(call toolCall) []string {
 		return nil
 	}
 	lines := editedFileLines(call.Cwd, path)
-	if cmp.Or(args.CodeContent, args.Content) != "" {
+	if content := cmp.Or(args.CodeContent, args.Content); content != "" {
+		if args.Append {
+			appended := textLines(content)
+			if len(appended) == 0 || len(appended) > len(lines) {
+				return nil
+			}
+			start := len(lines) - len(appended)
+			targets := make([]int, len(appended))
+			for i := range targets {
+				targets[i] = start + i + 1
+			}
+			return checkLines(path, lines, targets)
+		}
 		targets := make([]int, len(lines))
 		for i := range targets {
 			targets[i] = i + 1
@@ -563,6 +582,15 @@ func reportAntigravityPostTool(call toolCall) []string {
 		return checkLines(path, lines, targets)
 	}
 	chunks := args.ReplacementChunks
+	if len(chunks) == 0 && len(args.Edits) > 0 {
+		chunks = make([]replacementChunk, 0, len(args.Edits))
+		for _, e := range args.Edits {
+			chunks = append(chunks, replacementChunk{
+				TargetContent:      e.Target,
+				ReplacementContent: e.Replacement,
+			})
+		}
+	}
 	if len(chunks) == 0 {
 		chunk := args.replacementChunk
 		chunk.TargetContent = cmp.Or(chunk.TargetContent, args.Target)

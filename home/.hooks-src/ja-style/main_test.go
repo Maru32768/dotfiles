@@ -509,6 +509,58 @@ func TestAntigravityInlineDeletionKeepsFollowingChunkOnSameLine(t *testing.T) {
 	}
 }
 
+func TestAntigravityEditFileWithMultipleEdits(t *testing.T) {
+	path := write(t, "a.md", "古い （行）\n1つ目の 「変更」\n間の行\n2つ目の AI 変更\n")
+	input, err := json.Marshal(map[string]any{
+		"toolCall": map[string]any{
+			"name": "edit_file",
+			"args": map[string]any{
+				"Path": path,
+				"Edits": []map[string]any{
+					{"Target": "1つ目の前", "Replacement": "1つ目の 「変更」"},
+					{"Target": "2つ目の前", "Replacement": "2つ目の AI 変更"},
+				},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var call toolCall
+	if err := json.Unmarshal(input, &call); err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(reportAntigravityPostTool(call), "\n")
+	if !strings.Contains(got, "a.md:2:") || !strings.Contains(got, "a.md:4:") || strings.Contains(got, "a.md:1:") {
+		t.Fatalf("reports: %s", got)
+	}
+}
+
+func TestAntigravityWriteFileAppendChecksOnlyAppendedLines(t *testing.T) {
+	path := write(t, "a.md", "既存の （行）\n追記した 「行」\n")
+	input, err := json.Marshal(map[string]any{
+		"toolCall": map[string]any{
+			"name": "write_file",
+			"args": map[string]any{
+				"Path":    path,
+				"Content": "追記した 「行」\n",
+				"Append":  true,
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var call toolCall
+	if err := json.Unmarshal(input, &call); err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(reportAntigravityPostTool(call), "\n")
+	if !strings.Contains(got, "a.md:2:") || strings.Contains(got, "a.md:1:") {
+		t.Fatalf("reports: %s", got)
+	}
+}
+
 func TestCodexPatchUsesContextToLocateDuplicateLine(t *testing.T) {
 	path := write(t, "a.md", "新しい （行）\n\n対象の節\n新しい （行）\n最後の行\n")
 	patch := "*** Begin Patch\n*** Update File: a.md\n@@ 対象の節\n-前の行\n+新しい （行）\n*** End Patch\n"

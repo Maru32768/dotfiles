@@ -126,16 +126,14 @@ for name in linux-main windows-main darwin-main; do
   equals "$name: どのスキルにも SKILL.md が取れる" "$(actual_skills "$name")" "$expected"
   # shellcheck disable=SC2034
   agy_skills="$(cm "$name" execute-template '{{ joinPath .chezmoi.homeDir ".agents" "skills" }}')"
-  # shellcheck disable=SC2034
-  agy_marketplaces="$(cm "$name" execute-template '{{ joinPath .chezmoi.homeDir ".claude" "plugins" "marketplaces" }}')"
   check "$name: Antigravityのskills.jsonが~/.agents/skillsを絶対パスで参照する" 'jq -e --arg p "$agy_skills" ".entries == [{\"path\": \$p}]" "$work/$name/home/.gemini/config/skills.json"'
-  check "$name: Antigravityのplugins.jsonがponytailのみを参照する" 'jq -e --arg mp "$agy_marketplaces" ".entries == [{\"path\": \$mp, \"include_only\": [\"ponytail\"]}]" "$work/$name/home/.gemini/config/plugins.json"'
+  check "$name: Antigravityのplugins.jsonにponytailを登録しない" 'jq -e ".entries == []" "$work/$name/home/.gemini/config/plugins.json"'
   # shellcheck disable=SC2034
   exts="$(externals_of "$name")"
   check "$name: poteto-modeは参照ファイルのみ展開しSKILL.mdを置かない" 'grep -qxF ".agents/skills/poteto-mode/references/agy-tools.md" <<<"$exts" && ! grep -qxF ".agents/skills/poteto-mode/SKILL.md" <<<"$exts"'
   check "$name: Antigravityのhooks.jsonに署名回避のフックがある" 'jq -e ".\"block-signing-bypass\".PreToolUse[0] | (.matcher | test(\"run_command\")) and (.hooks[0].command | test(\"block-signing-bypass\"))" "$work/$name/home/.gemini/config/hooks.json"'
   check "$name: Antigravityのhooks.jsonに日本語の表記のフックがある" 'jq -e "(.\"ja-style\".PostToolUse[0] | (.matcher | test(\"edit_file\")) and (.hooks[0].command | test(\"ja-style\"))) and (.\"ja-style\".PreInvocation[0].command | test(\"ja-style\"))" "$work/$name/home/.gemini/config/hooks.json"'
-  check "$name: AntigravityのAGENTS.mdが共通の指示と一致" 'cmp -s "$work/$name/home/.gemini/config/AGENTS.md" "$root/home/.agent-instructions.md"'
+  check "$name: AntigravityのAGENTS.mdが共通の指示と一致" 'cmp -s "$work/$name/home/.gemini/AGENTS.md" "$root/home/.agent-instructions.md" && cmp -s "$work/$name/home/.gemini/config/AGENTS.md" "$root/home/.agent-instructions.md"'
   check "$name: 共通の自作スキルが.agents/skillsと.claude/skillsに同じ内容で置かれる" '(
     count=0
     while IFS= read -r rel; do
@@ -147,10 +145,11 @@ for name in linux-main windows-main darwin-main; do
   check "$name: usage-capは.claude/skillsにだけ置く" '[ -f "$work/$name/home/.claude/skills/usage-cap/SKILL.md" ] && [ ! -e "$work/$name/home/.agents/skills/usage-cap" ]'
 done
 
-# --- Codex (config.tomlはWindowsだけ、hooks.jsonはWindowsとLinux) ---
+# --- Codex (config.tomlはWindowsだけ、hooks.jsonとAGENTS.mdはWindows･Linux･mac) ---
 blocked "linux-main: .codex/config.toml がない" '[ -e "$work/linux-main/home/.codex/config.toml" ]'
-blocked "darwin-main: .codex がない" '[ -e "$work/darwin-main/home/.codex" ]'
-for name in linux-main windows-main; do
+blocked "darwin-main: .codex/config.toml がない" '[ -e "$work/darwin-main/home/.codex/config.toml" ]'
+for name in linux-main windows-main darwin-main; do
+  check "$name: Codexのhooks.jsonにusage-logのSessionStartフックがある" 'jq -e ".hooks.SessionStart[0] | .matcher == \"startup\" and (.hooks[0].command | test(\"usage-log\"))" "$work/$name/home/.codex/hooks.json"'
   check "$name: Codexのhooks.jsonに署名回避のフックがある" 'jq -e ".hooks.PreToolUse[0] | .matcher == \"Bash|apply_patch\" and (.hooks[0].command | test(\"block-signing-bypass\"))" "$work/$name/home/.codex/hooks.json"'
   check "$name: Codexのhooks.jsonに日本語の表記のフックがある" 'jq -e ".hooks.PostToolUse[0] | .matcher == \"apply_patch\" and (.hooks[0].command | test(\"ja-style\"))" "$work/$name/home/.codex/hooks.json"'
   check "$name: CodexのAGENTS.mdが共通の指示と一致" 'cmp -s "$work/$name/home/.codex/AGENTS.md" "$root/home/.agent-instructions.md"'
@@ -186,7 +185,7 @@ check "linux-main: Claude の設定にフックがある" 'jq -e ".hooks.PreTool
 check "linux-main: Claude の設定に日本語の表記のフックがある" 'jq -e ".hooks.PostToolUse[0] | .matcher == \"Edit|Write\" and (.hooks[0].command | test(\"ja-style\"))" "$work/linux-main/home/.claude/settings.json"'
 # 初回は数分かかるので、セッションを待たせないようにバックグラウンドで動かす
 check "linux-main: 開始時に usage-log の collect をバックグラウンドで動かす" 'jq -e ".hooks.SessionStart[0].hooks[0] | .async == true and (.command | test(\"usage-log\\\" collect\"))" "$work/linux-main/home/.claude/settings.json"'
-equals "linux-main: 実行するスクリプト" "$(scripts_of linux-main)" "10-mise-install.sh 20-build-hooks.sh 25-build-wf.sh 30-vim-plugins.sh 40-claude-code.sh 50-gh-extensions.sh"
+equals "linux-main: 実行するスクリプト" "$(scripts_of linux-main)" "10-mise-install.sh 20-build-hooks.sh 25-build-wf.sh 30-vim-plugins.sh 40-claude-code.sh 50-gh-extensions.sh 60-t3-code.sh 65-t3-antigravity-hooks.sh"
 
 # --- knowledge-capture (docs/skills.md) ---
 # 許可を広げるときは、何を許すことになるかを確かめてから、期待する値を直す
@@ -278,7 +277,7 @@ max-cache-ttl 259200
 default-cache-ttl-ssh 86400
 max-cache-ttl-ssh 259200'
 check "windows-main: .vimrc が VS Code 用" 'cmp -s "$work/windows-main/home/.vimrc" "$root/home/.vimrc-files/vscode.vimrc"'
-equals "windows-main: 実行するスクリプト" "$(scripts_of windows-main)" "10-mise-install.ps1 20-build-hooks.ps1 25-build-wf.ps1 50-gh-extensions.ps1"
+equals "windows-main: 実行するスクリプト" "$(scripts_of windows-main)" "10-mise-install.ps1 20-build-hooks.ps1 25-build-wf.ps1 50-gh-extensions.ps1 60-t3-code.ps1 65-t3-antigravity-hooks.ps1"
 
 # --- WSL ではない PC (desktop) ---
 data_of() { cm "$1" data --format json | jq -r "$2"; }
@@ -318,8 +317,8 @@ blocked "DOTFILES_HOST で mac は選べない (mac は OS で決まる)" 'DOTFI
 
 # --- mac ---
 equals "darwin-main: work は false" "$(data_of darwin-main '.work | tojson')" false
-equals "darwin-main: 置かれるファイルは linux-desktop から PLaMo のサービスと bash の設定と 1Password･Codex のものを除き、zsh と Karabiner-Elements の設定を足したもの" "$(files_of darwin-main)" \
-  "$({ files_of linux-desktop | tr ' ' '\n' | grep -vxE '\.config/systemd/user/plamo-server\.service|\.bashrc|\.bash_profile|\.codex/AGENTS\.md|\.codex/hooks\.json|\.local/bin/op-run|\.claude/rules/secrets\.md'; printf '%s\n' .config/karabiner/karabiner.json .zprofile .zshrc; } | sort | paste -sd ' ' -)"
+equals "darwin-main: 置かれるファイルは linux-desktop から PLaMo のサービスと bash の設定と 1Password のものを除き、zsh と Karabiner-Elements の設定を足したもの" "$(files_of darwin-main)" \
+  "$({ files_of linux-desktop | tr ' ' '\n' | grep -vxE '\.config/systemd/user/plamo-server\.service|\.bashrc|\.bash_profile|\.local/bin/op-run|\.claude/rules/secrets\.md'; printf '%s\n' .config/karabiner/karabiner.json .zprofile .zshrc; } | sort | paste -sd ' ' -)"
 blocked "linux-main と windows-main: Karabiner-Elements の設定がない" '[ -e "$work/linux-main/home/.config/karabiner" ] || [ -e "$work/windows-main/home/.config/karabiner" ]'
 check "darwin-main: karabiner.json が JSON として読める" 'jq -e .profiles "$work/darwin-main/home/.config/karabiner/karabiner.json"'
 check "darwin-main: Karabiner-Elements の設定を、Karabiner-Elements が書くのと同じ 700 と 600 で置く" '[ -n "$(find "$work/darwin-main/home/.config/karabiner" -maxdepth 0 -perm 700)" ] && [ -n "$(find "$work/darwin-main/home/.config/karabiner/karabiner.json" -perm 600)" ]'

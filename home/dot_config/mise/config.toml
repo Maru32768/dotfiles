@@ -24,8 +24,8 @@ aws-cli = { version = "2", os = ["linux", "macos"] }
 # 短い名前の 1password は vfox のプラグイン (GitHub の Lua) を動かすので、aqua で入れる。
 # aqua の定義からはバージョンの一覧を引けず、範囲では指定できないので、正確なバージョンで固定する
 "aqua:1password/cli" = { version = "2.42.0", os = ["linux", "windows"] }
-# Windows は Codex のアプリが入れる。Linux は review-loop の codex review に使う (docs/codex.md)
-codex = { version = "latest", os = ["linux"] }
+# Windows は Codex のアプリが入れる。Linux と mac は T3 Code や review-loop の codex review に使う (docs/codex.md)
+codex = { version = "latest", os = ["linux", "macos"] }
 agy = "latest"
 gh = "latest"
 ghq = "latest"

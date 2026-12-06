@@ -76,8 +76,8 @@ lock_versions() {
 check "ツールのバージョンが mise.lock と一致" 'diff <(lock_versions) <(mise ls --current | awk "{print \$1, \$2}" | sort)'
 # 上の比べ方は版だけを見るので、入っていないツール (mise ls の (missing)) でも一致する
 check "mise のツールがすべて入っている" 'missing="$(mise ls --current --missing)" && [ -z "$missing" ]'
-tools="chezmoi go node rustc deno bun uv python java terraform aws gh ghq rg fd shellcheck yt-dlp goimports"
-[ "$host" = mac ] || tools="$tools op codex"
+tools="chezmoi go node rustc deno bun uv python java terraform aws codex gh ghq rg fd shellcheck yt-dlp goimports"
+[ "$host" = mac ] || tools="$tools op"
 for tool in $tools; do
   check "ツール: $tool" "command -v $tool"
 done
@@ -120,11 +120,13 @@ check "署名回避のフックがAntigravity形式で拒否する" "printf '%s'
 check "署名回避のフックがAntigravity形式で通常のコマンドを通す" "printf '%s' '$agy_allow_input' | '$hook' | jq -e '. == {\"decision\":\"allow\"}'"
 check "Claude の設定にフックがある" 'jq -e ".hooks.PreToolUse[0].hooks[0].command | test(\"block-signing-bypass\")" ~/.claude/settings.json'
 check "Antigravity の設定にフックがある" 'jq -e "(.\"block-signing-bypass\".PreToolUse[0].hooks[0].command | test(\"block-signing-bypass\")) and (.\"ja-style\".PostToolUse[0].hooks[0].command | test(\"ja-style\")) and (.\"ja-style\".PreInvocation[0].command | test(\"ja-style\"))" ~/.gemini/config/hooks.json'
-[ "$host" = mac ] || check "Codex の設定にフックがある" 'jq -e "(.hooks.PreToolUse[0].hooks[0].command | test(\"block-signing-bypass\")) and (.hooks.PostToolUse[0].hooks[0].command | test(\"ja-style\"))" ~/.codex/hooks.json'
+check "Codex の設定にフックがある" 'jq -e "(.hooks.SessionStart[0].hooks[0].command | test(\"usage-log\")) and (.hooks.PreToolUse[0].hooks[0].command | test(\"block-signing-bypass\")) and (.hooks.PostToolUse[0].hooks[0].command | test(\"ja-style\"))" ~/.codex/hooks.json'
 ja_input='{"tool_input":{"file_path":"/dev/null"},"tool_response":{"structuredPatch":[]}}'
 check "日本語の表記のフックが動く" "printf '%s' '$ja_input' | '$HOME/.agents/hooks/ja-style'"
 check "Claude の設定に日本語の表記のフックがある" 'jq -e ".hooks.PostToolUse[0].hooks[0].command | test(\"ja-style\")" ~/.claude/settings.json'
 check "Claude Code" 'claude --version'
+t3_pinned="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$HOME/dotfiles/home/.chezmoidata/t3code.toml")"
+check "T3 Code ($t3_pinned)" '[ "$(t3 --version 2>/dev/null | awk "{print \$2}" | sed "s/^v//")" = "$t3_pinned" ]'
 [ "$host" = mac ] || check "サンドボックスの依存" 'command -v bwrap && command -v socat'
 
 # 一覧にあるものがすべて入っていること。ビルドの失敗までは分からない

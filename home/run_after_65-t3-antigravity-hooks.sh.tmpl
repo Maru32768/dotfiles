@@ -1,0 +1,17 @@
+#!/bin/bash
+# T3 CodeのAntigravityプロファイルはhooks.jsonを~/.gemini/config/から自動コピーしないため、
+# 既存のプロファイルへhooks.jsonを同期する。プロファイルが無ければ何もしない。
+set -euo pipefail
+
+src="$HOME/.gemini/config/hooks.json"
+base="$HOME/.t3/userdata/providers/antigravity"
+[ -f "$src" ] && [ -d "$base" ] || exit 0
+
+for profile in "$base"/*; do
+  [ -d "$profile" ] || continue
+  dst="$profile/config/hooks.json"
+  mkdir -p "$profile/config"
+  if [ ! -f "$dst" ] || ! cmp -s "$src" "$dst"; then
+    cp "$src" "$dst"
+  fi
+done

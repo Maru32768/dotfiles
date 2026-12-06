@@ -1,15 +1,15 @@
 # Codex の設定
 
-Codex は今のところ Windows で使う。Windows の CLI は Codex のアプリが入れる。
+Codex は Windows、Linux、mac の `main` で使う。Windows の CLI は Codex のアプリが入れる。
 
-Linux(mainとagent)には、review-loopのcodex reviewに使うCLIだけをmiseで入れる。`~/.codex/config.toml`はWindowsだけで管理し、`~/.codex/hooks.json`はWindowsとLinuxのmainに置く(`agent`とmacには置かない)。使う前に、mainで1度`codex login`する。agentではログインしないので、CLIがあっても動かない。
+Linux(mainとagent)とmac(main)には、T3 Codeやreview-loopのcodex reviewに使うCLIをmiseで入れる。`~/.codex/config.toml`はWindowsだけで管理し、`~/.codex/hooks.json`と`~/.codex/AGENTS.md`はWindows･Linux･macのmainに置く(`agent`には置かない)。使う前に、mainで1度`codex login`する。agentではログインしないので、CLIがあっても動かない。
 
 | ファイル | 内容 |
 |---|---|
 | `home/.codex-config.toml` | 共通の設定(Windowsだけ) |
 | `home/dot_codex/modify_config.toml` | 共通の設定を`~/.codex/config.toml`へマージする(Windowsだけ) |
-| `home/dot_codex/AGENTS.md.tmpl` | `home/.agent-instructions.md`を`~/.codex/AGENTS.md`へ展開する(WindowsとLinux) |
-| `home/dot_codex/hooks.json.tmpl` | コミット署名の回避を止めるフック(`~/.agents/hooks/block-signing-bypass`)、日本語の表記を検査するフック(`~/.agents/hooks/ja-style`)を登録する(`docs/claude.md`) |
+| `home/dot_codex/AGENTS.md.tmpl` | `home/.agent-instructions.md`を`~/.codex/AGENTS.md`へ展開する(Windows･Linux･mac) |
+| `home/dot_codex/hooks.json.tmpl` | `SessionStart`での`usage-log collect`、コミット署名の回避を止めるフック(`~/.agents/hooks/block-signing-bypass`)、日本語の表記を検査するフック(`~/.agents/hooks/ja-style`)を登録する(`docs/claude.md`) |
 
 `hooks.json`を初めて置いたときや書き換えたときは、Codex側で信頼(Trust)の確認が出ることがある。確認して許可すると有効になり、そのハッシュが`config.toml`の`hooks.state`に記録される。
 

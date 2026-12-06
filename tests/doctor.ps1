@@ -36,7 +36,7 @@ foreach ($line in (& mise ls --current 2>$null)) {
     if ($fields.Count -ge 2) { $current[$fields[0]] = $fields[1] }
 }
 foreach ($tool in ($locked.Keys | Sort-Object)) {
-    if ($tool -eq 'aws-cli') { continue }
+    if ($tool -in 'aws-cli', 'codex') { continue }
     Check "mise: $tool $($locked[$tool])" { $current[$tool] -eq $locked[$tool] }
 }
 
@@ -79,6 +79,7 @@ $hookCommand = $settings.hooks.PreToolUse[0].hooks[0].command
 Check 'Claude settings: hook registered' { $hookCommand -match 'block-signing-bypass' }
 
 $codexHooks = Get-Content -Raw (Join-Path $HOME '.codex\hooks.json') | ConvertFrom-Json
+Check 'Codex hooks: usage-log SessionStart registered' { $codexHooks.hooks.SessionStart[0].hooks[0].command -match 'usage-log' }
 Check 'Codex hooks: hook registered' { $codexHooks.hooks.PreToolUse[0].hooks[0].command -match 'block-signing-bypass' }
 Check 'Codex hooks: ja-style hook registered' { $codexHooks.hooks.PostToolUse[0].hooks[0].command -match 'ja-style' }
 
@@ -87,6 +88,23 @@ Check 'Antigravity hooks: hook registered' { $agyHooks.'block-signing-bypass'.Pr
 Check 'Antigravity hooks: ja-style hook registered' {
     ($agyHooks.'ja-style'.PostToolUse[0].hooks[0].command -match 'ja-style') -and
     ($agyHooks.'ja-style'.PreInvocation[0].command -match 'ja-style')
+}
+$t3AgyBase = Join-Path $HOME '.t3\userdata\providers\antigravity'
+if (Test-Path -LiteralPath $t3AgyBase) {
+    foreach ($profile in Get-ChildItem -LiteralPath $t3AgyBase -Directory -ErrorAction SilentlyContinue) {
+        $dst = Join-Path $profile.FullName 'config\hooks.json'
+        Check "T3 Antigravity hooks synced ($($profile.Name.Substring(0, [Math]::Min(8, $profile.Name.Length))))" {
+            (Test-Path -LiteralPath $dst) -and ((Get-Content -Raw -LiteralPath $dst) -eq (Get-Content -Raw -LiteralPath (Join-Path $HOME '.gemini\config\hooks.json')))
+        }
+    }
+}
+$t3Toml = Get-Content -Raw (Join-Path $HOME 'dotfiles\home\.chezmoidata\t3code.toml')
+if ($t3Toml -match 'version = "([^"]+)"') {
+    $t3Pinned = $Matches[1]
+    Check "T3 Code ($t3Pinned)" {
+        $out = (& (Join-Path $HOME '.local\bin\t3.cmd') --version 2>$null | Out-String).Trim()
+        $out -match "v?$([regex]::Escape($t3Pinned))$"
+    }
 }
 
 function Invoke-Hook([string]$Json) {

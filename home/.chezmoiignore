@@ -12,6 +12,8 @@
 30-vim-plugins.sh
 40-claude-code.sh
 50-gh-extensions.sh
+60-t3-code.sh
+65-t3-antigravity-hooks.sh
 .local/bin/op-run
 {{ else }}
 .wslconfig
@@ -29,6 +31,8 @@ OneDrive/**
 20-build-hooks.ps1
 25-build-wf.ps1
 50-gh-extensions.ps1
+60-t3-code.ps1
+65-t3-antigravity-hooks.ps1
 {{ end }}
 {{ if has (get . "host" | default "") (list "desktop" "mac") }}
 # WSLg のための設定。desktop のセッションは自分で DISPLAY を systemd に渡し、mac は systemd を使わない
@@ -39,9 +43,7 @@ OneDrive/**
 # mac のシェルは zsh
 .bashrc
 .bash_profile
-# mac では 1Password と Codex を使わない
-.codex
-.codex/**
+# mac では 1Password を使わない
 .local/bin/op-run
 .claude/rules/secrets.md
 {{ else }}
@@ -85,4 +87,6 @@ OneDrive/**
 25-build-wf.sh
 30-vim-plugins.sh
 50-gh-extensions.sh
+60-t3-code.sh
+65-t3-antigravity-hooks.sh
 {{ end }}

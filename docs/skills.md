@@ -9,7 +9,7 @@ GitHub で公開されているスキルを、Windows と `dev` に同じ版で�
 | `home/dot_agents/skills/` | 共通で使う自作のスキルの正本 |
 | `home/dot_claude/skills/` | 共通の自作スキルをClaude Codeへ展開する`include`テンプレートと、Claude Code専用の自作スキル(`usage-cap`) |
 | `home/dot_gemini/config/skills.json.tmpl` | Antigravityに`~/.agents/skills`を読ませる設定(Windowsでは`~/`が展開されないため絶対パスで書く) |
-| `home/dot_gemini/config/plugins.json.tmpl` | Antigravityに`ponytail`プラグインを読ませる設定(Claude Codeのマーケットプレイスを参照) |
+| `home/dot_gemini/config/plugins.json.tmpl` | Antigravityに`ponytail`を載せないよう空の`entries`を置く(T3 CodeでAntigravityをオーケストレーターにするため) |
 | `provision/update-skills.sh` | スキルと、コミットに固定したプラグインのマーケットプレイスを、最新のコミットに上げる |
 
 置く先は2つあり、既定では両方に置く。Antigravityは`~/.gemini/config/skills.json`で`~/.agents/skills`を参照するので、複製もシンボリックリンクも増やさずに同じスキルを読める。
