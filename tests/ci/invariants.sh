@@ -122,4 +122,10 @@ else
   fail "agent の Claude Code のバージョン指定が不正"
 fi
 
+if grep -qxE 'version = "[0-9]+\.[0-9]+\.[0-9]+"' home/.chezmoidata/t3code.toml; then
+  pass "T3 Code のバージョン指定"
+else
+  fail "T3 Code のバージョン指定が不正 (home/.chezmoidata/t3code.toml)"
+fi
+
 [ "$failures" -eq 0 ]

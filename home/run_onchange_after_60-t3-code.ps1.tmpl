@@ -1,0 +1,29 @@
+# Installs the pinned T3 Code CLI (t3). Runs again when the version changes:
+# version: {{ .t3code.version }}
+$ErrorActionPreference = 'Stop'
+
+$version = {{ .t3code.version | quote }}
+$marker = Join-Path $HOME ".t3\runtime\versions\$version\.install-complete"
+$t3Cmd = Join-Path $HOME '.local\bin\t3.cmd'
+$current = ''
+if (Test-Path -LiteralPath $t3Cmd) {
+    $out = (& $t3Cmd --version 2>$null | Out-String).Trim()
+    if ($out -match 'v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)') {
+        $current = $Matches[1]
+    }
+}
+if (($current -eq $version) -and (Test-Path -LiteralPath $marker) -and ((Get-Content -Raw -LiteralPath $marker).Trim() -eq $version)) {
+    exit 0
+}
+
+$prevVersion = $env:T3CODE_VERSION
+$env:T3CODE_VERSION = $version
+try {
+    Invoke-RestMethod -Uri 'https://t3.codes/install.ps1' | Invoke-Expression
+} finally {
+    if ($null -eq $prevVersion) {
+        Remove-Item Env:T3CODE_VERSION -ErrorAction SilentlyContinue
+    } else {
+        $env:T3CODE_VERSION = $prevVersion
+    }
+}

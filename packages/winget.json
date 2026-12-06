@@ -18,6 +18,7 @@
         { "PackageIdentifier": "Docker.DockerDesktop" },
         { "PackageIdentifier": "Amazon.AWSCLI" },
         { "PackageIdentifier": "Anthropic.Claude" },
+        { "PackageIdentifier": "T3Tools.T3Code" },
         { "PackageIdentifier": "AgileBits.1Password" },
         { "PackageIdentifier": "7zip.7zip" },
         { "PackageIdentifier": "DisplayLink.GraphicsDriver" }

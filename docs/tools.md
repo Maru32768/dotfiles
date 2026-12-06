@@ -8,7 +8,8 @@
 | `home/dot_config/mise/mise.lock` | 正確なバージョン、URL、チェックサム(Linux、Windows、mac) |
 | `provision/user.sh` の `MISE_VERSION`、`bootstrap.ps1` の `$MiseVersion` | mise 本体のバージョン (揃える) |
 | `packages/apt.txt` | mise で入らないもの (バージョンは Ubuntu に任せる) |
-| `packages/Brewfile` | macで、miseで入らないもの(バージョンはHomebrewに任せる) |
+| `packages/Brewfile` | macで、miseで入らないもの(T3 Code Desktopアプリ含む。バージョンはHomebrewに任せる) |
+| `home/.chezmoidata/t3code.toml` | T3 Code CLI(`t3`)の固定するバージョン(`run_onchange_after_60-t3-code.*`が公式インストーラーで導入) |
 
 ## 更新する
 
@@ -31,6 +32,16 @@ cp ~/.config/mise/mise.lock ~/dotfiles/home/dot_config/mise/
 1PasswordのCLI(`aqua:1password/cli`)は、aquaの定義からバージョンの一覧を引けないので、`config.toml`に正確なバージョンを書いている。そのため、`--bump`では上がらない。上げるときは、[リリースノート](https://releases.1password.com/developers/cli/)で新しいバージョンを確かめて`config.toml`を書き換え、`mise lock --global aqua:1password/cli`を実行する。短い名前の`1password`ならバージョンを範囲で書けるが、vfoxのプラグイン(GitHubに置かれたLuaのコード)を動かすことになるので使わない。
 
 mise 本体は `MISE_VERSION` と `$MiseVersion` を書き換える。ずれていると CI が失敗する。引数なしの `mise self-update` で上げると、別の環境とずれる。 Linux と mac の `user.sh` は、入っている mise を入れ直さないので、上げた後に `curl -fsSL https://mise.run | MISE_VERSION=<v で始まる版> sh` で手元の mise を揃える。揃っていなければ `doctor.sh` が失敗にする。 Windows の mise は winget で入れているので、バージョンが違ってもセットアップは止めず、警告だけ出す。
+
+## T3 Codeのバージョン管理
+
+T3 Code CLI(`t3`)は`home/.chezmoidata/t3code.toml`で安定版のバージョンを固定し、`home/run_onchange_after_60-t3-code.{sh,ps1}.tmpl`が公式インストーラー(`T3CODE_VERSION`指定、GitHub Releasesの`SHA256SUMS`検証付き)でWindows･Linux･macOS(Apple Silicon)の`main`環境へ導入する(`agent`･`research`には入れない)。DesktopアプリはWindowsを`packages/winget.json`(`T3Tools.T3Code`)、macOSを`packages/Brewfile`(`cask "t3-code"`)で導入する。
+
+`.github/workflows/update-t3-code.yml`が週1回(日曜5:00 JST)に`provision/update-t3-code.sh`を実行し、新しい安定版リリースがあれば`bot/update-t3-code`ブランチとPRを作る。スキル更新(`docs/skills.md`)と同様にリリースノートとcompare URLを確認し、手元で署名して取り込む。
+
+```bash
+bash ~/dotfiles/provision/update-t3-code.sh --dry-run
+```
 
 ## プロジェクトの mise.lock
 

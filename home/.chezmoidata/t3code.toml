@@ -1,0 +1,4 @@
+# T3 Code CLI(t3)の固定するバージョン。
+# provision/update-t3-code.shと.github/workflows/update-t3-code.ymlで上流の最新リリースに上げる(docs/tools.md)。
+[t3code]
+version = "0.1.13"

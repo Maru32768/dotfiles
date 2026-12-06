@@ -1,0 +1,16 @@
+#!/bin/bash
+# T3 Code CLI(t3)を指定バージョンで導入する。バージョンが変わったら再実行される:
+# version: {{ .t3code.version }}
+set -euo pipefail
+
+version={{ .t3code.version | quote }}
+marker="$HOME/.t3/runtime/versions/${version}/.install-complete"
+current=""
+if [ -x "$HOME/.local/bin/t3" ]; then
+  current="$("$HOME/.local/bin/t3" --version 2>/dev/null | awk '{print $2}' | sed 's/^v//' || true)"
+fi
+if [ "$current" = "$version" ] && [ -f "$marker" ] && [ "$(cat "$marker")" = "$version" ]; then
+  exit 0
+fi
+
+curl -fsSL https://t3.codes/install.sh | T3CODE_VERSION="$version" sh
