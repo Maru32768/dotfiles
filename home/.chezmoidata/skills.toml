@@ -47,6 +47,11 @@ repo = "michael-denyer/pstack-claude"
 path = "plugins/pstack/skills/correct"
 commit = "97d2ba2790822939ee43db0d7856219ea96c450d"
 
+[skills.create-formal-verification-skill]
+repo = "michael-denyer/pstack-claude"
+path = "plugins/pstack/skills/create-formal-verification-skill"
+commit = "5573a13cdde25c3aed1801699c0b2c3b94157a38"
+
 [skills.create-verification-skill]
 repo = "michael-denyer/pstack-claude"
 path = "plugins/pstack/skills/create-verification-skill"
@@ -91,6 +96,11 @@ commit = "abeeaf95660ba9e8b7c753eb38f441ca707a8823"
 repo = "michael-denyer/pstack-claude"
 path = "plugins/pstack/skills/interrogate"
 commit = "97d2ba2790822939ee43db0d7856219ea96c450d"
+
+[skills.maintain-formal-verification-skill]
+repo = "michael-denyer/pstack-claude"
+path = "plugins/pstack/skills/maintain-formal-verification-skill"
+commit = "5573a13cdde25c3aed1801699c0b2c3b94157a38"
 
 [skills.maintain-verification-skill]
 repo = "michael-denyer/pstack-claude"

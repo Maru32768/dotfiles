@@ -44,6 +44,9 @@ bash ~/.agents/skills/imos-humanizer/scripts/fetch-rules.sh --check
 | cdnjsの`marked` 12.0.2と`mermaid` 10.9.8 | docs-overview(`scripts/view.sh`が作る表示用のHTMLが、開かれたときに読み込む) | 入れない。版とSRIのハッシュを`view.sh`に固定してある。読み込めないときは、HTMLがMarkdownのまま表示する。版は自動では上がらないので、勧告が出たら`view.sh`と`tests/ci/docs-overview-test.sh`の版とSRIを上げ、`tests/ci/docs-overview-browser-check.md`を`view.sh`で包んでブラウザで開き、確かめ直す |
 | `ronny:engineering-small-prs` | split-pr-stack | プラグイン (`home/.claude-settings.json`) |
 | `grilling`、`domain-modeling`、`pr`、`sharpen`、`architect`、`arena`、`blast-radius`、`tdd`、`interrogate` | ship-task | `skills.toml` |
+| `verification-harness` | ship-task | 同じく自作のスキルで、`home/dot_agents/skills/verification-harness/`にある |
+| verification-harnessの`scripts/mutate.sh` | review-loop(`evidence.sh mutate`が委ねる) | 同じく自作のスキルで、`home/dot_agents/skills/verification-harness/`にある |
+| `blast-radius`、`statechart`、`create-verification-skill`、`create-formal-verification-skill`、`maintain-formal-verification-skill` | verification-harness | `skills.toml`。形式検証の2つだけ、ほかのpstackのスキルより新しいコミットに固定している |
 | `technical-writing`、`unslop` | prose-polish | `skills.toml` |
 | `ponytail` | 実装担当サブエージェント(`PONYTAIL_SUBAGENT_MATCHER`で限定) | プラグイン(`home/.claude-settings.json`) |
 | `codex review` (Codex の CLI) | review-loop | Linux は mise (`docs/codex.md`)、Windows は Codex のアプリ |
