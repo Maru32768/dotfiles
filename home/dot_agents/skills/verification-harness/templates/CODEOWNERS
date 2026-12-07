@@ -1,0 +1,16 @@
+# .github/CODEOWNERSのひな形。@CHANGE_ME_OWNERを人間のオーナーに置き換える。
+#
+# 前提: エージェントは人間と別の資格情報(Bot、GitHub App、別のアカウント)でpushし、
+# デフォルトブランチのBranch Protectionで"Require review from Code Owners"と必須のステータスチェックを有効にする。
+# エージェントが人間と同じ資格情報で動くと、この保護を自分で承認できてしまう。
+#
+# 守るもの: 承認済みのオラクル、ゲートの定義と入口、CIのワークフロー、このファイル自身。
+/.github/CODEOWNERS                @CHANGE_ME_OWNER
+/.github/workflows/                @CHANGE_ME_OWNER
+/.wf/gates.json                    @CHANGE_ME_OWNER
+/package.json                      @CHANGE_ME_OWNER
+/scripts/check-tier0-guards.sh     @CHANGE_ME_OWNER
+/tests/acceptance/                 @CHANGE_ME_OWNER
+/tests/approved/__snapshots__/     @CHANGE_ME_OWNER
+# 実機検証の入口。.wf/gates.jsonのtier1-live-verifyのcmdが呼ぶスクリプトに合わせて直す。
+/.claude/skills/verify/            @CHANGE_ME_OWNER

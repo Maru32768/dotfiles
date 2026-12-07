@@ -1,0 +1,31 @@
+{
+  "default_gates": [
+    { "name": "tier0-guards", "cmd": ["bash", "scripts/check-tier0-guards.sh", "{base_sha}"] },
+    { "name": "tier0-fast", "cmd": ["pnpm", "run", "check:fast"] },
+    { "name": "tier1-unit", "cmd": ["pnpm", "run", "test"] }
+  ],
+  "path_addons": [
+    {
+      "name": "tier1-db-migration",
+      "patterns": ["db/migrations/**", "prisma/migrations/**", "drizzle/**"],
+      "cmd": ["pnpm", "run", "test:db-migration"]
+    },
+    {
+      "name": "tier1-authz-matrix",
+      "patterns": ["src/auth/**", "src/middleware/**", "src/routes/**"],
+      "cmd": ["pnpm", "run", "test:authz"]
+    },
+    {
+      "name": "tier1-live-verify",
+      "patterns": ["src/ui/**", "src-tauri/**", "src/cli/**"],
+      "cmd": ["bash", ".claude/skills/verify/scripts/verify.sh", "{artifacts_dir}"],
+      "envBlockedExitCodes": [75]
+    }
+  ],
+  "protected_acceptance_tests": [
+    "tests/acceptance/**",
+    "tests/approved/__snapshots__/**",
+    "scripts/check-tier0-guards.sh",
+    "package.json"
+  ]
+}
