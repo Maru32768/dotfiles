@@ -48,6 +48,8 @@ section "split-pdf のテスト" bash tests/ci/split-pdf-test.sh
 section "usage-log のテスト" bash tests/ci/usage-log-test.sh
 section "split-pr-stackのテスト" bash tests/ci/split-pr-stack-test.sh
 section "review-loopの記録のテスト" bash tests/ci/review-evidence-test.sh
+section "mutate.shのテスト" bash tests/ci/mutate-test.sh
+section "check-tier0-guards.shのテスト" bash tests/ci/check-tier0-guards-test.sh
 section "wfの検査とテスト" run_wf
 section "docs-redesignのスクリプトのテスト" bash tests/ci/docs-redesign-test.sh
 section "docs-overviewのスクリプトのテスト" bash tests/ci/docs-overview-test.sh

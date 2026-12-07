@@ -2,15 +2,24 @@ import { writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { artifactsDir, getRun, inTx, latestRunForRepo, nowIso, openDb, recordEvent } from "../db.ts";
 import { computeInputFingerprint, fileHashOrNone, lockfilesHash } from "../fingerprint.ts";
-import { changedFilesSince, git, repoTop, resolveCommitSha, worktreeTreeHash } from "../git.ts";
-import { classifyFailure, matchesAny, resolveGates, runShellOrExec } from "../gates.ts";
-import { countConsecutiveEnvBlocked, isPidAlive, MAX_CONSECUTIVE_ENV_BLOCKED } from "../state-machine.ts";
+import { git, repoTop, resolveCommitSha, sameRepository, worktreeTreeHash } from "../git.ts";
+import { classifyFailure, resolveGates, runShellOrExec } from "../gates.ts";
+import {
+  countConsecutiveEnvBlocked,
+  isPidAlive,
+  MAX_CONSECUTIVE_ENV_BLOCKED,
+  requiredApprovalScopes,
+} from "../state-machine.ts";
 import type { GateOutcome, RunRow, RunStatus } from "../types.ts";
 import { insertRunRecord, type InitOptions } from "./init.ts";
 
 export interface GateOptions extends InitOptions {
   approveAcceptanceChange: boolean;
   asJson: boolean;
+}
+
+function isTerminal(status: RunStatus): boolean {
+  return status === "LANDED" || status === "ABORTED";
 }
 
 export function cmdGate(cwd: string, opts: GateOptions): number {
@@ -24,25 +33,38 @@ export function cmdGate(cwd: string, opts: GateOptions): number {
     if (opts.runId) {
       run = getRun(db, opts.runId);
       if (!run) throw new Error(`Unknown run_id: ${opts.runId}`);
+      if (!sameRepository(run.repo_root, top)) {
+        throw new Error(`Run ${run.run_id} belongs to ${run.repo_root}, not to this repository (${top}).`);
+      }
+      if (isTerminal(run.status)) {
+        throw new Error(`Run ${run.run_id} is already ${run.status}; start a new run with wf init.`);
+      }
     } else {
       run = latestRunForRepo(db, top, branch);
     }
 
     let autoInitialized = false;
-    if (!run) {
+    let approvalConsumedForBase = false;
+    if (!run || isTerminal(run.status)) {
       const created = insertRunRecord(db, cwd, opts);
-      const inserted = getRun(db, created.run_id);
-      if (!inserted) throw new Error(`Failed to load newly initialized run: ${created.run_id}`);
+      const inserted = getRun(db, created.run.run_id);
+      if (!inserted) throw new Error(`Failed to load newly initialized run: ${created.run.run_id}`);
       run = inserted;
       autoInitialized = true;
+      approvalConsumedForBase = created.approvalConsumedForBase;
     }
+    // One --approve-acceptance-change approves one thing: a base advance it paid for here leaves the diff unapproved.
+    const approved = opts.approveAcceptanceChange && !approvalConsumedForBase;
 
-    const activeRun = run;
-
+    const runId = run.run_id;
     let lockClaimed = false;
-    inTx(db, () => {
-      const fresh = getRun(db, activeRun.run_id);
-      if (!fresh) throw new Error(`Run disappeared: ${activeRun.run_id}`);
+    const claim = inTx(db, () => {
+      const fresh = getRun(db, runId);
+      if (!fresh) throw new Error(`Run disappeared: ${runId}`);
+      if (isTerminal(fresh.status)) {
+        throw new Error(`Run ${fresh.run_id} is already ${fresh.status}; start a new run with wf init.`);
+      }
+      if (fresh.retry_count >= fresh.max_retries) return { fresh, exhausted: true };
       if (fresh.owner_pid > 0 && fresh.owner_pid !== process.pid) {
         if (isPidAlive(fresh.owner_pid)) {
           throw new Error(
@@ -60,11 +82,13 @@ export function cmdGate(cwd: string, opts: GateOptions): number {
         fresh.run_id,
       );
       lockClaimed = true;
+      return { fresh, exhausted: false };
     });
+    const activeRun = claim.fresh;
 
     try {
       // Block whenever retry budget is exhausted, regardless of status manipulation
-      if (activeRun.retry_count >= activeRun.max_retries) {
+      if (claim.exhausted) {
         const msg = {
           run_id: activeRun.run_id,
           status: activeRun.status,
@@ -88,45 +112,66 @@ export function cmdGate(cwd: string, opts: GateOptions): number {
       const baseSha = activeRun.base_sha;
       const specPath = opts.spec ? resolve(cwd, opts.spec) : activeRun.spec_path;
       const specHash = fileHashOrNone(specPath);
-      const { gates, gateDefHash, protectedPatterns } = resolveGates(top, baseSha, opts.cmds ?? []);
-
-      if (gates.length === 0) {
-        throw new Error("No gates defined. Add .wf/gates.json or pass --cmd name=command.");
-      }
-
-      const changed = changedFilesSince(top, baseSha);
-      const touchedAcceptance =
-        protectedPatterns.length > 0 ? changed.filter((f) => matchesAny(f, protectedPatterns)) : [];
       const initialTree = worktreeTreeHash(top);
-      if (touchedAcceptance.length > 0 && !opts.approveAcceptanceChange) {
+      const { gates, gateDefHash, gatesConfigHash, touchedAcceptance, gateConfigWeakenings } = resolveGates(
+        top,
+        baseSha,
+        opts.cmds ?? [],
+      );
+      if (worktreeTreeHash(top) !== initialTree) {
+        throw new Error("The worktree changed while the gates were being resolved; re-run wf gate on a quiet tree.");
+      }
+      const scopes = requiredApprovalScopes(touchedAcceptance, gateConfigWeakenings);
+      if (scopes.length > 0 && !approved) {
         inTx(db, () => {
-          db.prepare("UPDATE runs SET status = 'WAITING_HUMAN', updated_at = ? WHERE run_id = ?").run(
-            nowIso(),
-            activeRun.run_id,
-          );
-          recordEvent(db, activeRun.run_id, "PROTECTED_ACCEPTANCE_MODIFIED", { files: touchedAcceptance });
+          db.prepare(
+            "UPDATE runs SET status = 'WAITING_HUMAN', updated_at = ? WHERE run_id = ? AND status NOT IN ('LANDED', 'ABORTED')",
+          ).run(nowIso(), activeRun.run_id);
+          if (touchedAcceptance.length > 0) {
+            recordEvent(db, activeRun.run_id, "PROTECTED_ACCEPTANCE_MODIFIED", {
+              head_sha: head,
+              files: touchedAcceptance,
+            });
+          }
+          if (gateConfigWeakenings.length > 0) {
+            recordEvent(db, activeRun.run_id, "GATE_CONFIG_WEAKENED", {
+              base_sha: baseSha,
+              head_sha: head,
+              reasons: gateConfigWeakenings,
+            });
+          }
         });
+        const reason =
+          gateConfigWeakenings.length > 0 ? "gates_config_weakened" : "protected_acceptance_tests_modified";
         const out = {
           run_id: activeRun.run_id,
           status: "WAITING_HUMAN",
-          reason: "protected_acceptance_tests_modified",
+          reason,
           files: touchedAcceptance,
+          weakenings: gateConfigWeakenings,
         };
         console.log(
           opts.asJson
             ? JSON.stringify(out, null, 2)
-            : `WAITING_HUMAN: protected acceptance tests modified (${touchedAcceptance.join(", ")}). Re-run with --approve-acceptance-change after human approval.`,
+            : `WAITING_HUMAN: ${reason} (${[...touchedAcceptance, ...gateConfigWeakenings].join(", ")}). Re-run with --approve-acceptance-change after human approval.`,
         );
         return 4;
       }
-      if (touchedAcceptance.length > 0 && opts.approveAcceptanceChange) {
+      if (scopes.length > 0) {
         inTx(db, () => {
           recordEvent(db, activeRun.run_id, "ACCEPTANCE_APPROVED", {
+            scope: scopes,
             base_sha: baseSha,
             tree: initialTree,
+            gates_config_hash: gatesConfigHash,
             files: touchedAcceptance,
+            gate_config_weakenings: gateConfigWeakenings,
           });
         });
+      }
+
+      if (gates.length === 0) {
+        throw new Error("No gates defined. Add .wf/gates.json or pass --cmd name=command.");
       }
 
       const lockHash = lockfilesHash(top);
@@ -144,16 +189,17 @@ export function cmdGate(cwd: string, opts: GateOptions): number {
       let anyTestFailed = false;
       let anyEnvBlocked = false;
       let anyFlaky = false;
+      const fingerprintOf = (tree: string) => computeInputFingerprint(tree, baseSha, specHash, gateDefHash, lockHash);
+      const initialFp = fingerprintOf(initialTree);
 
       for (const g of gates) {
         const beforeTree = worktreeTreeHash(top);
-        const beforeFp = computeInputFingerprint(beforeTree, baseSha, specHash, gateDefHash, lockHash);
-        const exec = runShellOrExec(g.cmd, top, artDir);
+        const beforeFp = fingerprintOf(beforeTree);
+        const exec = runShellOrExec(g.cmd, top, artDir, baseSha);
         const afterTree = worktreeTreeHash(top);
-        const mutatedWorktree = afterTree !== beforeTree;
-        const recordedFp = mutatedWorktree
-          ? `${beforeFp}>${computeInputFingerprint(afterTree, baseSha, specHash, gateDefHash, lockHash)}`
-          : beforeFp;
+        // A tree that moved during or between gates means no single tree passed every gate.
+        const mutatedWorktree = beforeTree !== initialTree || afterTree !== initialTree;
+        const recordedFp = mutatedWorktree ? `${initialFp}>${fingerprintOf(afterTree)}` : beforeFp;
 
         const logFile = join(artDir, `gate-${g.name.replace(/[^a-zA-Z0-9._-]/g, "_")}-${Date.now()}.log`);
         writeFileSync(
@@ -259,6 +305,12 @@ export function cmdGate(cwd: string, opts: GateOptions): number {
       }
 
       inTx(db, () => {
+        const fresh = getRun(db, activeRun.run_id);
+        if (!fresh || isTerminal(fresh.status) || fresh.owner_pid !== process.pid) {
+          throw new Error(
+            `Run ${activeRun.run_id} changed while gating (status=${fresh?.status ?? "missing"}, owner_pid=${fresh?.owner_pid ?? "?"}); gate results are recorded but the run status was not updated.`,
+          );
+        }
         db.prepare(
           `UPDATE runs SET status = ?, spec_path = ?, spec_hash = ?, gate_def_hash = ?, retry_count = ?, owner_pid = 0, updated_at = ? WHERE run_id = ?`,
         ).run(nextStatus, specPath, specHash, gateDefHash, nextRetry, nowIso(), activeRun.run_id);
@@ -272,6 +324,8 @@ export function cmdGate(cwd: string, opts: GateOptions): number {
         recordEvent(db, activeRun.run_id, "GATE_SUMMARY", {
           status: nextStatus,
           retry_count: nextRetry,
+          head_sha: head,
+          verified_tree: nextStatus === "GATED" ? initialTree : null,
           results: results.map((r) => ({ gate: r.gate, outcome: r.outcome })),
         });
       });

@@ -58,21 +58,49 @@ export function worktreeTreeHash(top: string): string {
   }
 }
 
-export function changedFilesSince(top: string, baseSha: string): string[] {
-  const files = new Set<string>();
-  if (baseSha) {
-    const d1 = git(top, ["diff", "--name-only", baseSha]);
-    if (d1.rc === 0 && d1.stdout) {
-      for (const f of d1.stdout.split(/\r?\n/)) {
-        if (f.trim()) files.add(f.trim());
-      }
-    }
+// NUL-separated so quoted or non-ASCII paths come back verbatim; trim() would also eat names' edge spaces.
+function gitZ(top: string, args: string[]): string[] {
+  const res = spawnSync("git", ["-C", top, ...args], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  if (res.status !== 0) {
+    throw new Error(`git ${args.join(" ")} failed: ${(res.stderr ?? "").trim()}`);
   }
-  const untracked = git(top, ["ls-files", "--others", "--exclude-standard"]);
-  if (untracked.rc === 0 && untracked.stdout) {
-    for (const f of untracked.stdout.split(/\r?\n/)) {
-      if (f.trim()) files.add(f.trim());
-    }
+  return (res.stdout ?? "").split("\0").filter((f) => f.length > 0);
+}
+
+// --no-renames lists both sides of a move, so `git mv` of a protected file still shows the protected path.
+export function changedFilesSince(top: string, baseSha: string): string[] {
+  const files = new Set<string>(gitZ(top, ["ls-files", "--others", "--exclude-standard", "-z"]));
+  if (baseSha) {
+    for (const f of gitZ(top, ["diff", "--name-only", "--no-renames", "-z", baseSha])) files.add(f);
   }
   return [...files].toSorted();
+}
+
+export function isAncestor(top: string, ancestorSha: string, descendantRef: string): boolean {
+  return git(top, ["merge-base", "--is-ancestor", ancestorSha, descendantRef]).rc === 0;
+}
+
+export function commitTree(top: string, sha: string): string {
+  const res = git(top, ["rev-parse", "--verify", "--quiet", `${sha}^{tree}`]);
+  if (res.rc !== 0 || !res.stdout) {
+    throw new Error(`Cannot resolve the tree of ${sha}`);
+  }
+  return res.stdout;
+}
+
+export function remoteDefaultHead(top: string): string | null {
+  const res = git(top, ["rev-parse", "--verify", "--quiet", "refs/remotes/origin/HEAD^{commit}"]);
+  return res.rc === 0 && res.stdout ? res.stdout : null;
+}
+
+function commonDir(dir: string): string | null {
+  const res = git(dir, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+  return res.rc === 0 && res.stdout ? resolve(res.stdout) : null;
+}
+
+// Runs from older wf versions store only the worktree top, so linked worktrees are matched by their common git dir.
+export function sameRepository(runRoot: string, top: string): boolean {
+  if (resolve(runRoot) === resolve(top)) return true;
+  const a = commonDir(runRoot);
+  return a !== null && a === commonDir(top);
 }

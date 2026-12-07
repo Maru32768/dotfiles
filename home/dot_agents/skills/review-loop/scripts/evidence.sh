@@ -22,23 +22,11 @@
 #         An OK label whose same command failed earlier on the same fingerprint also gets a warning on stderr:
 #         nothing changed between the failure and the pass, so the pass alone does not say what was wrong.
 # table   Prints the latest runs on the current fingerprint as a Markdown table. Exits 1 when there are none.
-# mutate  Needs a clean worktree. Runs the command unmutated (the baseline), applies the patch, runs $MUTATE_BUILD
-#         with bash -c when it is set, runs the command (under `timeout $MUTATE_TIMEOUT` when it is set), reverts with
-#         git apply -R, runs $MUTATE_BUILD once more so no build output keeps the mutant, and checks that the worktree
-#         is back where it started. The baseline also runs $MUTATE_BUILD and the timeout.
-#         A passing baseline is recorded as a run labelled baseline whose command column is the key: the command
-#         with the working directory, $MUTATE_BUILD and $MUTATE_TIMEOUT in front. The baseline is skipped when the
-#         latest baseline row with the same fingerprint and key passed; other runs of the same command do not count.
-#         Exits 0 Killed, 1 Survived, 3 Timeout, 4 Invalid (the baseline fails, the patch does not apply, the mutant
-#         does not build, or the mutant run exits 126 or 127 because the command cannot run; 128 and above count
-#         as Killed), 5 when the worktree did not come back (nothing is recorded or cleaned up), and 130 when HUP,
-#         INT or TERM arrives from just before the patch is applied until the worktree is rebuilt and checked after
-#         the revert: it waits for the running command (or lets git apply finish), reverts the patch if it is
-#         applied, runs $MUTATE_BUILD, checks the worktree as above, and records nothing.
-# Exits 2 without running anything on a usage error, a dirty worktree for mutate, $MUTATE_TIMEOUT without a timeout
-# command, or an <evidence.tsv> inside the worktree that is not ignored (every record would change the fingerprint).
-# Also exits 2 when the record cannot be written: before running when the file is not writable, after running when
-# the write fails.
+# mutate  Runs ../../verification-harness/scripts/mutate.sh --log <evidence.tsv> <patch> -- <command...>, which
+#         records in this file; its header has the results and exit codes.
+# Exits 2 without running anything on a usage error or an <evidence.tsv> inside the worktree that is not ignored
+# (every record would change the fingerprint). Also exits 2 when the record cannot be written: before running when
+# the file is not writable, after running when the write fails.
 set -uo pipefail
 
 die() { printf 'evidence.sh: %s\n' "$1" >&2; exit 2; }
@@ -163,118 +151,12 @@ table_cmd() {
   [ "$rows" -gt 0 ] || { printf 'evidence.sh: no runs on the current worktree in %s\n' "$file" >&2; exit 1; }
 }
 
-build() { [ -z "${MUTATE_BUILD:-}" ] || bash -c "$MUTATE_BUILD"; }
-
-target() {
-  if [ -n "${MUTATE_TIMEOUT:-}" ]; then timeout "$MUTATE_TIMEOUT" "${command[@]}"; else (command -- "${command[@]}"); fi
-}
-
-intact() {
-  [ "$(fingerprint)" = "$before" ] && clean && return 0
-  {
-    printf '!!! evidence.sh: the worktree did not come back after %s\n' "$1"
-    printf '!!! Nothing was cleaned up or recorded. Inspect it before you do anything else:\n'
-    git -C "$top" status --short --untracked-files=normal
-  } >&2
-  exit 5
-}
-
-invalid() {
-  printf 'evidence.sh: Invalid: %s\n' "$1" >&2
-  record mutate "$name" Invalid "$before"
-  exit 4
-}
-
-# Whether the patch is applied is kept in $applied, not guessed with git apply --check: when the patch's lines and
-# context also appear elsewhere in the file, the patch applies both forward and in reverse in either state. git apply
-# runs with HUP, INT and TERM ignored so a signal cannot stop it halfway; a signal that arrives meanwhile is held in
-# $pending and handled once $applied is right.
-apply_patch() { (trap '' HUP INT TERM; exec git -C "$top" apply "$@" -- "$patch"); }
-
-revert() {
-  [ -n "$applied" ] || return 0
-  apply_patch -R
-  applied=
-}
-
-# Rebuilds before the check, since the build can leave files of its own.
-rebuild_and_check() {
-  build || printf 'evidence.sh: warning: MUTATE_BUILD fails after reverting; build outputs may still hold the mutant\n' >&2
-  intact "reverting $name"
-}
-
-on_signal() {
-  trap '' HUP INT TERM
-  revert
-  rebuild_and_check
-  exit 130
-}
-
-apply_forward() { apply_patch && applied=1; }
-
-# Runs "$@" (apply_forward or revert) while holding signals, then handles one that arrived.
-guarded() {
-  pending=
-  trap 'pending=1' HUP INT TERM
-  "$@"
-  local rc=$?
-  trap on_signal HUP INT TERM
-  [ -z "$pending" ] || on_signal
-  return "$rc"
-}
-
-mutate_cmd() {
-  local rc result key
-  patch=$1
-  name=$(basename -- "$patch")
-  valid_label "$name"
-  shift
-  parse_command "$@"
-  [ -z "${MUTATE_TIMEOUT:-}" ] || command -v timeout > /dev/null || die "MUTATE_TIMEOUT is set but there is no timeout command"
-  [ -f "$patch" ] || die "no such patch: $patch"
-  # git apply skips paths outside the current directory, so it always runs from the top with an absolute path.
-  patch="$(cd "$(dirname -- "$patch")" && pwd)/$name"
-  mkdir -p "$(dirname -- "$file")" || die "cannot create the directory of $file"
-  guard_file
-  : >> "$file" 2> /dev/null || die "cannot write the record to $file"
-  clean || die "the worktree has uncommitted changes or untracked files; commit them first so the revert can be checked"
-  before=$(fingerprint) || die "cannot compute the fingerprint"
-  printf -v key 'PWD=%q MUTATE_BUILD=%q MUTATE_TIMEOUT=%q %s' "$PWD" "${MUTATE_BUILD:-}" "${MUTATE_TIMEOUT:-}" "$cmd"
-  if ! FP=$before KEY=$key awk -F'\t' '$2 == "run" && $3 == "baseline" && ($5 "") == (ENVIRON["FP"] "") &&
-      ($6 "") == (ENVIRON["KEY"] "") { r = $4 } END { exit r != "0" }' "$src"; then
-    build || { intact "the baseline build"; invalid "MUTATE_BUILD fails before mutating"; }
-    target
-    rc=$?
-    intact "the baseline"
-    [ "$rc" -eq 0 ] || invalid "the command fails before mutating (exit $rc)"
-    cmd=$key record run baseline 0 "$before"
-  fi
-  applied=
-  guarded apply_forward || { trap - HUP INT TERM; intact "a failed git apply"; invalid "the patch does not apply"; }
-  if ! build; then
-    result=Invalid
-  else
-    target
-    rc=$?
-    if [ "$rc" -eq 0 ]; then result=Survived
-    elif [ "$rc" -eq 124 ] && [ -n "${MUTATE_TIMEOUT:-}" ]; then result=Timeout
-    elif [ "$rc" -eq 126 ] || [ "$rc" -eq 127 ]; then result=Invalid
-    else result=Killed
-    fi
-  fi
-  guarded revert
-  rebuild_and_check
-  trap - HUP INT TERM
-  record mutate "$name" "$result" "$before"
-  printf '%s %s\n' "$result" "$name"
-  case $result in Killed) exit 0 ;; Survived) exit 1 ;; Timeout) exit 3 ;; *) exit 4 ;; esac
-}
-
 src=$file
 [ -f "$src" ] || src=/dev/null
 case $sub in
   run) [ $# -ge 1 ] || die "run needs <label>"; run_cmd "$@" ;;
-  mutate) [ $# -ge 1 ] || die "mutate needs <patch>"; mutate_cmd "$@" ;;
+  # exec keeps the pid, so signals sent to evidence.sh reach mutate.sh's traps. $BASH, not bash, since PATH may lack it.
+  mutate) exec "$BASH" "$(dirname -- "${BASH_SOURCE[0]}")/../../verification-harness/scripts/mutate.sh" --log "$file" "$@" ;;
   check) [ $# -ge 1 ] || die "check needs <label>..."; check_cmd "$@" ;;
   table) [ $# -eq 0 ] || die "table takes no arguments"; table_cmd ;;
   *) die "unknown subcommand: $sub" ;;

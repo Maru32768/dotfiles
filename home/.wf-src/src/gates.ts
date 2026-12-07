@@ -1,25 +1,20 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { lstatSync, readFileSync, type Stats } from "node:fs";
 import { join } from "node:path";
 import picomatch from "picomatch";
 import { sha256 } from "./fingerprint.ts";
-import { changedFilesSince } from "./git.ts";
+import { changedFilesSince, git } from "./git.ts";
 import { RepoGatesConfigSchema, type GateSpec, type RepoGatesConfig } from "./types.ts";
 
 const ENV_BLOCKED_RE =
   /(ECONNREFUSED|EADDRINUSE|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|Cannot connect to the Docker daemon|docker daemon is not running|not recognized as an internal or external command|command not found|ENV_BLOCKED:|auth(entication)? expired|token expired)/i;
 
-export function loadRepoConfig(top: string): { config: RepoGatesConfig; rawHash: string } {
-  const cfgPath = join(top, ".wf", "gates.json");
-  if (!existsSync(cfgPath)) {
-    return { config: {}, rawHash: "none" };
-  }
-  const raw = readFileSync(cfgPath, "utf8");
+function parseRepoConfig(raw: string, where: string): RepoGatesConfig {
   let parsedJson: unknown;
   try {
     parsedJson = JSON.parse(raw);
   } catch (err) {
-    throw new Error(`Invalid JSON in ${cfgPath}: ${err instanceof Error ? err.message : String(err)}`, {
+    throw new Error(`Invalid JSON in ${where}: ${err instanceof Error ? err.message : String(err)}`, {
       cause: err,
     });
   }
@@ -28,7 +23,113 @@ export function loadRepoConfig(top: string): { config: RepoGatesConfig; rawHash:
     const details = result.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; ");
     throw new Error(`Invalid .wf/gates.json schema: ${details}`);
   }
-  return { config: result.data, rawHash: sha256(raw) };
+  return result.data;
+}
+
+// Only an absent path means "no config"; a permission or I/O error must not pass for a missing config.
+function lstatIfExists(path: string): Stats | null {
+  try {
+    return lstatSync(path);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") return null;
+    throw new Error(`Cannot read ${path}: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
+  }
+}
+
+export function loadRepoConfig(top: string): { config: RepoGatesConfig; rawHash: string; exists: boolean } {
+  const missing = { config: {}, rawHash: "none", exists: false };
+  const wfDir = join(top, ".wf");
+  const cfgPath = join(wfDir, "gates.json");
+  // A symlink or junction would let the config live outside the tree that the fingerprint and the base comparison see.
+  const dirSt = lstatIfExists(wfDir);
+  if (!dirSt) return missing;
+  if (!dirSt.isDirectory() || dirSt.isSymbolicLink()) {
+    throw new Error(`${wfDir} must be a regular directory`);
+  }
+  const st = lstatIfExists(cfgPath);
+  if (!st) return missing;
+  if (!st.isFile()) {
+    throw new Error(`${cfgPath} must be a regular file`);
+  }
+  const raw = readFileSync(cfgPath, "utf8");
+  return { config: parseRepoConfig(raw, cfgPath), rawHash: sha256(raw), exists: true };
+}
+
+export type BaseRepoConfig =
+  { status: "missing" } | { status: "invalid"; reason: string } | { status: "ok"; config: RepoGatesConfig };
+
+// Throws (exit 2) when git cannot answer, so a read failure never passes for "the base had no config".
+export function loadBaseRepoConfig(top: string, baseSha: string): BaseRepoConfig {
+  if (git(top, ["rev-parse", "--verify", "--quiet", `${baseSha}^{commit}`]).rc !== 0) {
+    throw new Error(`Base commit not available in git object store: ${baseSha}`);
+  }
+  const ls = git(top, ["ls-tree", baseSha, "--", ".wf/gates.json"]);
+  if (ls.rc !== 0) {
+    throw new Error(`Cannot read .wf/gates.json of base ${baseSha}: ${ls.stderr}`);
+  }
+  if (!ls.stdout) return { status: "missing" };
+  const [mode, type, objectId] = ls.stdout.split(/\s+/);
+  if ((mode !== "100644" && mode !== "100755") || type !== "blob" || !objectId) {
+    return { status: "invalid", reason: `base .wf/gates.json is not a regular file (mode ${mode ?? "?"})` };
+  }
+  const blob = git(top, ["cat-file", "blob", objectId]);
+  if (blob.rc !== 0) {
+    throw new Error(`Cannot read .wf/gates.json of base ${baseSha}: ${blob.stderr}`);
+  }
+  try {
+    return { status: "ok", config: parseRepoConfig(blob.stdout, `${baseSha}:.wf/gates.json`) };
+  } catch (err) {
+    return { status: "invalid", reason: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+function normExitCodes(codes?: number[]): string {
+  return [...new Set(codes ?? [])].toSorted((a, b) => a - b).join(",");
+}
+
+export function detectGatesConfigWeakening(
+  base: BaseRepoConfig,
+  worktree: { config: RepoGatesConfig; exists: boolean },
+): string[] {
+  if (base.status === "missing") return [];
+  if (base.status === "invalid") return [`base_config_invalid:${base.reason}`];
+  if (!worktree.exists) return ["gates_config_deleted"];
+  const b = base.config;
+  const w = worktree.config;
+  const out: string[] = [];
+  const compare = (
+    kind: string,
+    bg: { name: string; cmd: string[]; envBlockedExitCodes?: number[] },
+    wg: { cmd: string[]; envBlockedExitCodes?: number[] } | undefined,
+  ): boolean => {
+    if (!wg) {
+      out.push(`${kind}_removed:${bg.name}`);
+      return false;
+    }
+    if (JSON.stringify(wg.cmd) !== JSON.stringify(bg.cmd)) out.push(`${kind}_cmd_changed:${bg.name}`);
+    if (normExitCodes(wg.envBlockedExitCodes) !== normExitCodes(bg.envBlockedExitCodes)) {
+      out.push(`${kind}_env_codes_changed:${bg.name}`);
+    }
+    return true;
+  };
+  for (const bg of b.default_gates ?? []) {
+    compare(
+      "default_gate",
+      bg,
+      (w.default_gates ?? []).find((g) => g.name === bg.name),
+    );
+  }
+  for (const ba of b.path_addons ?? []) {
+    const wa = (w.path_addons ?? []).find((a) => a.name === ba.name);
+    if (compare("path_addon", ba, wa) && wa && ba.patterns.some((p) => !wa.patterns.includes(p))) {
+      out.push(`path_addon_patterns_reduced:${ba.name}`);
+    }
+  }
+  for (const bp of b.protected_acceptance_tests ?? []) {
+    if (!(w.protected_acceptance_tests ?? []).includes(bp)) out.push(`protected_pattern_removed:${bp}`);
+  }
+  return out;
 }
 
 export function matchesAny(filePath: string, patterns: string[]): boolean {
@@ -51,12 +152,19 @@ export function parseCmdArg(spec: string): GateSpec {
   return { name, cmd: [cmdStr], kind: "cli" };
 }
 
-export function resolveGates(
-  top: string,
-  baseSha: string,
-  cliCmds: string[],
-): { gates: GateSpec[]; gateDefHash: string; protectedPatterns: string[] } {
-  const { config, rawHash } = loadRepoConfig(top);
+export interface ResolvedGates {
+  gates: GateSpec[];
+  gateDefHash: string;
+  gatesConfigHash: string;
+  touchedAcceptance: string[];
+  gateConfigWeakenings: string[];
+}
+
+export function resolveGates(top: string, baseSha: string, cliCmds: string[]): ResolvedGates {
+  const worktree = loadRepoConfig(top);
+  const { config, rawHash } = worktree;
+  const baseLoad = loadBaseRepoConfig(top, baseSha);
+  const gateConfigWeakenings = detectGatesConfigWeakening(baseLoad, worktree);
   const changed = changedFilesSince(top, baseSha);
   const gates: GateSpec[] = [];
 
@@ -76,6 +184,17 @@ export function resolveGates(
   for (const c of cliCmds) {
     gates.push(parseCmdArg(c));
   }
+  // wf check reads the latest result per gate name, so a second gate with the same name would hide the first.
+  const seen = new Set<string>();
+  for (const g of gates) {
+    if (seen.has(g.name)) throw new Error(`Duplicate gate name: ${g.name}`);
+    seen.add(g.name);
+  }
+
+  // Evaluated separately so negated globs in the worktree config cannot cancel a base match.
+  const basePatterns = baseLoad.status === "ok" ? (baseLoad.config.protected_acceptance_tests ?? []) : [];
+  const worktreePatterns = config.protected_acceptance_tests ?? [];
+  const touchedAcceptance = changed.filter((f) => matchesAny(f, basePatterns) || matchesAny(f, worktreePatterns));
 
   const gateDefHash = sha256(
     JSON.stringify({
@@ -83,7 +202,7 @@ export function resolveGates(
       resolvedGates: gates.map((g) => ({ name: g.name, cmd: g.cmd, kind: g.kind })),
     }),
   );
-  return { gates, gateDefHash, protectedPatterns: config.protected_acceptance_tests ?? [] };
+  return { gates, gateDefHash, gatesConfigHash: rawHash, touchedAcceptance, gateConfigWeakenings };
 }
 
 function gateTimeoutMs(): number {
@@ -95,8 +214,9 @@ export function runShellOrExec(
   cmd: string[],
   cwd: string,
   artDir: string,
+  baseSha: string,
 ): { rc: number; stdout: string; stderr: string; durationMs: number; spawnErrorCode: string | null } {
-  const expanded = cmd.map((part) => part.replaceAll("{artifacts_dir}", artDir));
+  const expanded = cmd.map((part) => part.replaceAll("{artifacts_dir}", artDir).replaceAll("{base_sha}", baseSha));
   const opts = { cwd, encoding: "utf8" as const, timeout: gateTimeoutMs(), maxBuffer: 64 * 1024 * 1024 };
   const t0 = Date.now();
   const first = expanded[0] ?? "";

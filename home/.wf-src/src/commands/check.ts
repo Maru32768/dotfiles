@@ -1,9 +1,9 @@
 import { resolve } from "node:path";
 import { getRun, latestRunForRepo, openDb } from "../db.ts";
 import { computeInputFingerprint, fileHashOrNone, lockfilesHash } from "../fingerprint.ts";
-import { changedFilesSince, git, repoTop, resolveCommitSha, worktreeTreeHash } from "../git.ts";
-import { matchesAny, resolveGates } from "../gates.ts";
-import { isAcceptanceApproved } from "../state-machine.ts";
+import { git, repoTop, resolveCommitSha, sameRepository, worktreeTreeHash } from "../git.ts";
+import { resolveGates } from "../gates.ts";
+import { isAcceptanceApproved, requiredApprovalScopes } from "../state-machine.ts";
 import type { GateOutcome } from "../types.ts";
 
 export interface CheckOptions {
@@ -24,21 +24,32 @@ export function cmdCheck(cwd: string, opts: CheckOptions): number {
       console.error("No wf run found for this branch.");
       return 1;
     }
+    if (opts.runId && !sameRepository(run.repo_root, top)) {
+      throw new Error(`Run ${run.run_id} belongs to ${run.repo_root}, not to this repository (${top}).`);
+    }
     if (opts.base && resolveCommitSha(top, opts.base) !== run.base_sha) {
       throw new Error(`Cannot override --base on existing run ${run.run_id} (fixed base_sha=${run.base_sha}).`);
     }
     const baseSha = run.base_sha;
     const specPath = opts.spec ? resolve(cwd, opts.spec) : run.spec_path;
     const specHash = fileHashOrNone(specPath);
-    const { gates, gateDefHash, protectedPatterns } = resolveGates(top, baseSha, opts.cmds ?? []);
+    const { gates, gateDefHash, gatesConfigHash, touchedAcceptance, gateConfigWeakenings } = resolveGates(
+      top,
+      baseSha,
+      opts.cmds ?? [],
+    );
     const nowTree = worktreeTreeHash(top);
     const lockHash = lockfilesHash(top);
     const nowFp = computeInputFingerprint(nowTree, baseSha, specHash, gateDefHash, lockHash);
 
-    const changed = changedFilesSince(top, baseSha);
-    const touchedAcceptance =
-      protectedPatterns.length > 0 ? changed.filter((f) => matchesAny(f, protectedPatterns)) : [];
-    const acceptanceApproved = touchedAcceptance.length === 0 || isAcceptanceApproved(db, run.run_id, baseSha, nowTree);
+    const acceptanceApproved = isAcceptanceApproved(
+      db,
+      run.run_id,
+      baseSha,
+      nowTree,
+      gatesConfigHash,
+      requiredApprovalScopes(touchedAcceptance, gateConfigWeakenings),
+    );
 
     const rows = gates.map((g) => {
       const latest = db
@@ -55,12 +66,17 @@ export function cmdCheck(cwd: string, opts: CheckOptions): number {
     });
 
     const ok =
-      acceptanceApproved && rows.length > 0 && rows.every((r) => r.state === "PASS" || r.state === "FLAKY_WARNING");
+      run.status !== "ABORTED" &&
+      acceptanceApproved &&
+      rows.length > 0 &&
+      rows.every((r) => r.state === "PASS" || r.state === "FLAKY_WARNING");
     const out = {
       run_id: run.run_id,
       ok,
+      run_status: run.status,
       current_fingerprint: nowFp,
       unapproved_acceptance_tests: acceptanceApproved ? [] : touchedAcceptance,
+      unapproved_gate_config_weakenings: acceptanceApproved ? [] : gateConfigWeakenings,
       gates: rows,
     };
 
@@ -69,7 +85,7 @@ export function cmdCheck(cwd: string, opts: CheckOptions): number {
     } else {
       for (const r of rows) console.log(`${r.state.padEnd(13)} ${r.gate}`);
       if (!acceptanceApproved) {
-        console.log(`UNAPPROVED    acceptance tests (${touchedAcceptance.join(", ")})`);
+        console.log(`UNAPPROVED    ${[...touchedAcceptance, ...gateConfigWeakenings].join(", ")}`);
       }
     }
     return ok ? 0 : 1;

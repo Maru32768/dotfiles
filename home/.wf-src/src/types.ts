@@ -34,7 +34,14 @@ export const RepoGatesConfigSchema = z
     path_addons: z.array(PathAddonSpecSchema).optional(),
     protected_acceptance_tests: z.array(z.string().min(1)).optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((cfg, ctx) => {
+    const seen = new Set<string>();
+    for (const g of [...(cfg.default_gates ?? []), ...(cfg.path_addons ?? [])]) {
+      if (seen.has(g.name)) ctx.addIssue({ code: "custom", message: `Duplicate gate name: ${g.name}` });
+      seen.add(g.name);
+    }
+  });
 
 export type RepoGatesConfig = z.infer<typeof RepoGatesConfigSchema>;
 

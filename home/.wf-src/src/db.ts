@@ -24,9 +24,9 @@ export function openDb(): DatabaseSync {
   const dbPath = join(root, "wf.sqlite");
   const db = new DatabaseSync(dbPath);
   db.exec(`
+    PRAGMA busy_timeout = 5000;
     PRAGMA journal_mode = WAL;
     PRAGMA synchronous = FULL;
-    PRAGMA busy_timeout = 5000;
     PRAGMA foreign_keys = ON;
 
     CREATE TABLE IF NOT EXISTS runs (
@@ -109,6 +109,21 @@ export function getRun(db: DatabaseSync, runId: string): RunRow | undefined {
 
 export function latestRunForRepo(db: DatabaseSync, top: string, branch: string): RunRow | undefined {
   return db
-    .prepare("SELECT * FROM runs WHERE repo_root = ? AND branch = ? ORDER BY created_at DESC LIMIT 1")
+    .prepare("SELECT * FROM runs WHERE repo_root = ? AND branch = ? ORDER BY created_at DESC, rowid DESC LIMIT 1")
     .get(top, branch) as RunRow | undefined;
+}
+
+export function latestVerifiedTree(db: DatabaseSync, runId: string): string | null {
+  const rows = db
+    .prepare("SELECT payload_json FROM events WHERE run_id = ? AND event_type = 'GATE_SUMMARY' ORDER BY id DESC")
+    .all(runId) as Array<{ payload_json: string }>;
+  for (const row of rows) {
+    try {
+      const p = JSON.parse(row.payload_json) as { status?: string; verified_tree?: string };
+      if (p.status === "GATED") return p.verified_tree ?? null;
+    } catch {
+      // skip unreadable rows
+    }
+  }
+  return null;
 }

@@ -6,10 +6,11 @@ import { cmdInit } from "./commands/init.ts";
 import { cmdReport } from "./commands/report.ts";
 import { cmdState } from "./commands/state.ts";
 import { cmdStatus } from "./commands/status.ts";
+import { WfExitError } from "./errors.ts";
 
 const USAGE = [
   "Usage: wf <init|gate|check|status|state|friction|report> [options]",
-  "  wf init     [--run-id <id>] [--stack <id>] [--base <sha>] [--spec <file>] [--risk low|medium|high] [--max-retries <n>] [--json]",
+  "  wf init     [--run-id <id>] [--stack <id>] [--base <sha>] [--spec <file>] [--risk low|medium|high] [--max-retries <n>] [--approve-acceptance-change] [--json]",
   "  wf gate     [--run-id <id>] [--base <sha>] [--spec <file>] [--cmd name=cmd] [--approve-acceptance-change] [--json]",
   "  wf check    [--run-id <id>] [--base <sha>] [--spec <file>] [--cmd name=cmd] [--json]",
   "  wf status   [--run-id <id>] [--json]",
@@ -49,6 +50,7 @@ function main(): number {
           risk: { type: "string" },
           "max-retries": { type: "string" },
           cmd: { type: "string", multiple: true },
+          "approve-acceptance-change": { type: "boolean", default: false },
           json: { type: "boolean", default: false },
         },
         strict: true,
@@ -63,6 +65,7 @@ function main(): number {
           risk: values.risk,
           maxRetries: parsePositiveInt(values["max-retries"], 3, "--max-retries"),
           cmds: values.cmd,
+          approveAcceptanceChange: Boolean(values["approve-acceptance-change"]),
         },
         Boolean(values.json),
       );
@@ -166,6 +169,14 @@ function main(): number {
 try {
   process.exit(main());
 } catch (err: unknown) {
+  if (err instanceof WfExitError) {
+    if (process.argv.includes("--json")) {
+      console.log(JSON.stringify({ ok: false, exit_code: err.exitCode, error: err.message, ...err.payload }, null, 2));
+    } else {
+      console.error(`wf blocked: ${err.message}`);
+    }
+    process.exit(err.exitCode);
+  }
   console.error(`wf error: ${err instanceof Error ? err.message : String(err)}`);
   process.exit(2);
 }

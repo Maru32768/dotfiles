@@ -24,14 +24,43 @@ export function isPidAlive(pid: number): boolean {
   }
 }
 
-export function isAcceptanceApproved(db: DatabaseSync, runId: string, baseSha: string, treeHash: string): boolean {
+export type ApprovalScope = "acceptance" | "gates_config" | "base_advance";
+
+export function requiredApprovalScopes(touchedAcceptance: string[], gateConfigWeakenings: string[]): ApprovalScope[] {
+  const scopes: ApprovalScope[] = [];
+  if (touchedAcceptance.length > 0) scopes.push("acceptance");
+  if (gateConfigWeakenings.length > 0) scopes.push("gates_config");
+  return scopes;
+}
+
+// Approvals recorded before scopes existed carry no scope and covered protected tests only.
+export function isAcceptanceApproved(
+  db: DatabaseSync,
+  runId: string,
+  baseSha: string,
+  treeHash: string,
+  gatesConfigHash: string,
+  required: ApprovalScope[],
+): boolean {
+  if (required.length === 0) return true;
   const approvals = db
     .prepare("SELECT payload_json FROM events WHERE run_id = ? AND event_type = 'ACCEPTANCE_APPROVED' ORDER BY id DESC")
     .all(runId) as Array<{ payload_json: string }>;
   return approvals.some((a) => {
     try {
-      const p = JSON.parse(a.payload_json) as { base_sha?: string; tree?: string };
-      return p.base_sha === baseSha && p.tree === treeHash;
+      const p = JSON.parse(a.payload_json) as {
+        base_sha?: string;
+        tree?: string;
+        scope?: string[];
+        gates_config_hash?: string;
+      };
+      const scope = p.scope ?? ["acceptance"];
+      return (
+        p.base_sha === baseSha &&
+        p.tree === treeHash &&
+        (p.scope === undefined || p.gates_config_hash === gatesConfigHash) &&
+        required.every((r) => scope.includes(r))
+      );
     } catch {
       return false;
     }
