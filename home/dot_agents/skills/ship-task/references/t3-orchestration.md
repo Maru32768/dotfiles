@@ -8,13 +8,15 @@ T3 CodeのMCPツール(`orchestrator_capabilities`･`delegate_task`)が使え�
 
 | 環境パターン | 判定条件 | 親オーケストレーター | 実装担当(Track B) | 独立レビュー･上流批判 |
 |---|---|---|---|---|
-| **個人T3 Code(Antigravity有効)** | `antigravity`と`claudeAgent`が有効 | Antigravity(`gemini-4-neon`, `thought_level: "high"`) | `delegate_task`(`providerInstanceId: "claudeAgent"`, `model: "claude-opus-5-5"`, `role: "implementation"`, `isolation: "shared"`) | `delegate_task`(`role: "review"`)でClaude(`claude-fable-5-2`または`claude-opus-5-5`)と、有効ならCodex(`gpt-6-astra`)。設計不確実性が高かつ時間余裕時のみAntigravity(`gemini-4-carbon`) |
-| **業務T3 Code(Antigravity無効)** | `antigravity`が無効または不在 | Claude(`claude-opus-5-5`または`claude-fable-5-2`) | 親が単一逐次で実装(契約非共有の並列スライスのみ`delegate_task`+`isolation: "worktree"`) | `delegate_task`(`role: "review"`)でClaude(Fable/Opus)と、有効ならCodex(`gpt-6-astra`)。Antigravityは起動しない |
+| **個人T3 Code(Antigravity有効)** | `antigravity`が有効 | Antigravity(`gemini-4-neon`, `thought_level: "high"`) | 親(`gemini-4-neon`)が単一逐次で実装。重要ロジック･難所(`arena`相当)のみ`isolation: "worktree"`で`gpt-6.2-sol`(`reasoningEffort: "high"`)や`claude-opus-5-5`と並列実装して1案採択･強み移植 | **設計批判･高リスク･大きい区切り**: `claude-fable-5-2` + `gpt-6.2-astra`(`reasoningEffort: "high"`) + `gemini-4-carbon`(`thought_level: "high"`)の3者並列。<br>**通常スライス**: `claude-fable-5-2` + `gpt-6.2-astra`の異ファミリー2名並列(設計を跨ぐ変更では`gemini-4-carbon`を追加)。Neon自身はレビュアーに使わない |
+| **業務T3 Code(Antigravity無効)** | `antigravity`が無効または不在 | Claude(`claude-opus-5-5`または`claude-fable-5-2`) | 親が単一逐次で実装(重要ロジックの並列比較や非共有スライス並列のみ`delegate_task`+`isolation: "worktree"`) | `delegate_task`(`role: "review"`)でClaude(Fable/Opus)と、有効ならCodex(`gpt-6.2-astra`)。Antigravityは起動しない |
 | **単体CLI(非T3 Code)** | `orchestrator_capabilities`が無い | 起動元のエージェント本体 | 単一逐次実装(またはネイティブの実装サブエージェント) | ネイティブのサブエージェントと利用可能なCLI(`codex review`等) |
 
 ## 2. 委譲時のルール
 
-- **同一スライス実装は`isolation: "shared"`**: 親オーケストレーターが同じ作業ツリー上で`wf init`→`wf gate`→`wf check`を回すため、Opusへの単一逐次実装委譲は`isolation: "shared"`で実行し、契約を共有する並列書き込みをしない。完全に独立した非共有スライスを並列化するときだけ`isolation: "worktree"`を使う。
+- **通常実装は単一逐次、並列はworktreeに限定**: 通常のスライスは親が同じ作業ツリー上で`wf init`→`wf gate`→`wf check`を回しながら単一逐次で実装する。契約を共有する並列書き込みは避け、`isolation: "worktree"`による並列実装は｢完全に独立した非共有スライス｣か｢壊すと痛い中核ロジック･難所のBest-of-N比較(`arena`)｣に限定する。
+- **Neon実装は必ず異ファミリー監査で締める**: Neonは自己チェックが甘くなりがちなため単独完了にせず、通常スライスでも`claude-fable-5-2`+`gpt-6.2-astra`の読取専用レビューを通す。設計批判･高リスク･複数層を跨ぐ変更では`gemini-4-carbon`を加えた3者並列(Fable: 仕様･UX、Astra: 並行性･境界･型、Carbon: 設計整合･前提)を標準とする。
+- **UI変更は実画面の見た目を確認する**: DOMテストと静的レビューだけでははみ出し･幅崩壊･無装飾ボタンを見落とす。UIやCSSを変更したスライスは、実画面のスクリーンショット目視またはレイアウト/スタイル自動検査を完了条件に含める。
 - **読取専用レビュー･上流批判は毎回新規`delegate_task`**: 既存の子スレッドへ`t3_thread_send`せず、白紙コンテキストの`delegate_task`(`role: "review"`)を起こす。対象SHA範囲と変更意図のみを渡し、親の仮説や議論ログを渡さない。`isolation: "worktree"`を使うときは未コミット変更がコピーされないため、必ずコミット後に委譲する。
 - **小修正は親が直接直す**: レビューで見つかった数行の明確な修正は新しい実装`delegate_task`を起こさず、親が直接直して`wf gate`で検証する。
 - **Claude委譲時の`ponytail`打ち消し**: T3 Codeの`delegate_task`で起動するClaude子スレッドは独立セッションのため、`PONYTAIL_SUBAGENT_MATCHER`の制限外で`ponytail`が有効になる。実装委譲(`role: "implementation"`)には意図どおり効くが、**設計批判･読取専用レビューでClaudeへ委譲するときは、タスク指示の冒頭に｢設計批判/読取専用レビュー工程のため`ponytail`の簡略化バイアスを適用せず、仕様･境界･不変条件を網羅的に検討せよ｣と明記する**。

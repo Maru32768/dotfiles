@@ -17,7 +17,7 @@ description: 直交6属性の適応型ルーティングで必要な上流Skill�
 
 ## 0. 起点と直交6属性の判定(Track A)
 
-`gh issue view <N>`で完了条件･未決事項･blocked byを読む(issueが無ければ依頼を起点にする)。T3 Code環境(`orchestrator_capabilities`･`delegate_task`が利用可能)なら、着手時に`references/t3-orchestration.md`を読み、`orchestrator_capabilities`で有効なプロバイダ構成(個人: Neon親+Opus実装 / 業務等Antigravity無効: Claude親+利用可能なレビューモデル)を確定する。次に、以下の**直交6属性**を判定し、該当する上流Skillだけを足し算で起動する。
+`gh issue view <N>`で完了条件･未決事項･blocked byを読む(issueが無ければ依頼を起点にする)。T3 Code環境(`orchestrator_capabilities`･`delegate_task`が利用可能)なら、着手時に`references/t3-orchestration.md`を読み、`orchestrator_capabilities`で有効なプロバイダ構成(個人: Neon親実装+異ファミリーレビュー / 業務等Antigravity無効: Claude親+利用可能なレビューモデル)を確定する。次に、以下の**直交6属性**を判定し、該当する上流Skillだけを足し算で起動する。
 
 | 属性 | 低 | 中 | 高 |
 |---|---|---|---|
@@ -57,9 +57,9 @@ description: 直交6属性の適応型ルーティングで必要な上流Skill�
 
 ## 2. スライスごとに進める(Track B)
 
-1. **実装。** `impl-discipline`と必要に応じ`tdd`･`ponytail`(実装担当限定)を使い、単一エージェント逐次で実装と補助テスト作成まで進める。T3 CodeでAntigravity(Neon)が親のときは`references/t3-orchestration.md`に従いClaude Opus(`isolation: "shared"`)へ実装を委譲する。契約を共有する並列書き込みはしない。
+1. **実装。** `impl-discipline`と必要に応じ`tdd`･`ponytail`(実装担当限定)を使い、単一エージェント逐次で実装と補助テスト作成まで進める。T3 Code環境でのモデル選定と重要ロジックの並列比較(`arena`)は`references/t3-orchestration.md`に従う。契約を共有する並列書き込みはしない。
    - **上流への逆戻りルール**: 実装中に設計や技術的前提の崩壊が判明したら、独断で仕様や承認済み受け入れテストを書き換えない。即座に止めて0(Track A)へ戻り、仕様とオラクルを更新して再承認を取ってから再開する。
-2. **完了条件の突き合わせと実機検証。** 完了条件ごとに満たした証拠(テスト名か実行コマンドと結果)を確かめる。OS･UI･PDFなどモックと実機が乖離する領域は、リポジトリの`verify`スキルまたは実機コマンドで実物を動かして確認する。
+2. **完了条件の突き合わせと実機検証。** 完了条件ごとに満たした証拠(テスト名か実行コマンドと結果)を確かめる。OS･UI･PDFなどモックと実機が乖離する領域は、リポジトリの`verify`スキルまたは実機コマンドで実物を動かして確認し、UIやCSSの変更では実画面のスクリーンショット目視またはレイアウト自動検査も行う。
 3. **検証と読取専用レビュー。** 下流ゲート(`wf`が利用可能なら優先、移行期間中は`review-loop`または`code-review`)を通す。
    - **`wf`の自律操作と人間承認の境界**: スライスの着手〜着地での`wf init`→`wf gate`→`wf check`→`wf state <id> LANDED`、再開時の`wf status`、摩擦記録の`wf friction`、振り返りの`wf report`はエージェントが自律で実行する。一方、`exit 3`(`WAITING_HUMAN`)からの`wf state <id> RUNNING`によるリセットと、`exit 4`時の`wf gate --approve-acceptance-change`･`wf init --approve-acceptance-change`はエージェントが独断で実行せず、必ず止まって人間に確認を取る。`exit 4`は`wf gate`だけでなく、`wf init`と`wf gate`の自動initでも返る(進行中のrunがあるときや、着地後に検証していない起点へ進むとき)。起点の承認と保護テスト･ゲート設定の変更の承認は別々に1回ずつ要る。
    - レビューは白紙コンテキストの読取専用1回を基本とし(T3 Codeでは`references/t3-orchestration.md`に従い新規`delegate_task`で実行)、`Must`/`Should`のみを再現･裏取りしてから修正する(`Could`修正による二次退行を避ける)。通常リスクでは修正後の自動LLM再レビューを行わず、`wf gate`の決定論的検証で締める(修正後の再レビューは高リスク案件のみ)。
