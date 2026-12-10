@@ -1,8 +1,10 @@
 {{- $signingBin := joinPath .chezmoi.homeDir ".agents" "hooks" "block-signing-bypass" -}}
 {{- $jaStyleBin := joinPath .chezmoi.homeDir ".agents" "hooks" "ja-style" -}}
+{{- $timeoutBin := joinPath .chezmoi.homeDir ".agents" "hooks" "ensure-command-timeout" -}}
 {{- if eq .chezmoi.os "windows" -}}
 {{-   $signingBin = printf "%s.exe" $signingBin | replace "/" "\\" -}}
 {{-   $jaStyleBin = printf "%s.exe" $jaStyleBin | replace "/" "\\" -}}
+{{-   $timeoutBin = printf "%s.exe" $timeoutBin | replace "/" "\\" -}}
 {{- end -}}
 {
   "block-signing-bypass": {
@@ -13,6 +15,20 @@
           {
             "type": "command",
             "command": {{ printf "\"%s\"" $signingBin | toJson }},
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "ensure-command-timeout": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": {{ printf "\"%s\"" $timeoutBin | toJson }},
             "timeout": 10
           }
         ]

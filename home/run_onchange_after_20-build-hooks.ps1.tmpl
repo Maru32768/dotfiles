@@ -5,6 +5,9 @@
 # {{ include ".hooks-src/ja-style/main.go" | sha256sum }}
 # {{ include ".hooks-src/ja-style/main_test.go" | sha256sum }}
 # {{ include ".hooks-src/ja-style/go.mod" | sha256sum }}
+# {{ include ".hooks-src/ensure-command-timeout/main.go" | sha256sum }}
+# {{ include ".hooks-src/ensure-command-timeout/main_test.go" | sha256sum }}
+# {{ include ".hooks-src/ensure-command-timeout/go.mod" | sha256sum }}
 # Replaces each binary only after its tests pass. A running session may hold the
 # old binary open for a moment, so the rename is retried.
 $ErrorActionPreference = 'Stop'
@@ -12,6 +15,7 @@ $ErrorActionPreference = 'Stop'
 $targets = @(
     @{ Name = 'block-signing-bypass'; Dest = (Join-Path $HOME '.agents\hooks\block-signing-bypass.exe') }
     @{ Name = 'ja-style'; Dest = (Join-Path $HOME '.agents\hooks\ja-style.exe') }
+    @{ Name = 'ensure-command-timeout'; Dest = (Join-Path $HOME '.agents\hooks\ensure-command-timeout.exe') }
 )
 
 foreach ($target in $targets) {

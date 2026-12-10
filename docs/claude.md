@@ -13,6 +13,7 @@ Windows と WSL で同じ設定を使うため、共通部分を chezmoi で管�
 | `home/dot_claude/skills/` | 自作のスキルのClaude Code側。共通のスキルは`home/dot_agents/skills/`から`include`で展開し、Claude Code専用(`usage-cap`)だけここに直接置く(`docs/skills.md`) |
 | `home/.hooks-src/block-signing-bypass/` | 署名の回避を止めるフック(Go) |
 | `home/.hooks-src/ja-style/` | 足した行の日本語の表記を検査するフック(Go) |
+| `home/.hooks-src/ensure-command-timeout/` | Antigravityの`run_command`に通知タイムアウトを補完するフック(Go) |
 | `home/run_onchange_after_20-build-hooks.*` | フックをテストしてビルドする (`.sh` と `.ps1`) |
 
 ## 反映
@@ -189,3 +190,9 @@ cd home/.hooks-src/block-signing-bypass && go test ./...
 - スペースは、日本語と英数字の間、日本語と丸括弧の間、カギカッコと中黒の前後だけを見る。英単語の中のスペースは日本語と隣り合わないので、報告しない。`/`や`·`の前後と、行頭の`- `の後ろのスペースも、記号の隣にあるので報告しない。
 
 テストは`cd home/.hooks-src/ja-style && go test ./...`で動かす。報告する行と報告しない行の一覧は`main_test.go`にあり、検査を変えるときは、ここにケースを足してから`main.go`を直す。
+
+## コマンド通知タイムアウトを補完するフック
+
+`home/.hooks-src/ensure-command-timeout/`は、Antigravityの`run_command`に対する`PreToolUse`フック。バイナリは`~/.agents/hooks/ensure-command-timeout`(Windowsは`.exe`)に置き、`home/dot_gemini/config/hooks.json.tmpl`とT3 Codeプロファイル同期(`home/run_onchange_after_65-t3-antigravity-hooks.*`)で登録する。
+
+`IsDaemon`が`true`ではなく、`NotificationTimeoutSeconds`が未指定または0以下の呼び出しに、`overwrite`で既定値(180秒)を補完して返す。バックグラウンド実行になったコマンドが子プロセスのパイプ残存などで終了しないときに、無期限待機になるのを防ぐ。テストは`cd home/.hooks-src/ensure-command-timeout && go test ./...`で動かす。

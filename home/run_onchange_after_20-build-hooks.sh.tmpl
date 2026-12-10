@@ -6,6 +6,9 @@
 # {{ include ".hooks-src/ja-style/main.go" | sha256sum }}
 # {{ include ".hooks-src/ja-style/main_test.go" | sha256sum }}
 # {{ include ".hooks-src/ja-style/go.mod" | sha256sum }}
+# {{ include ".hooks-src/ensure-command-timeout/main.go" | sha256sum }}
+# {{ include ".hooks-src/ensure-command-timeout/main_test.go" | sha256sum }}
+# {{ include ".hooks-src/ensure-command-timeout/go.mod" | sha256sum }}
 # テストが通ったときだけ、別名でビルドしてから置き換える (実行中のセッションが書きかけを起動しないように)。
 set -euo pipefail
 
@@ -21,4 +24,5 @@ build_hook() {
 
 build_hook block-signing-bypass "$HOME/.agents/hooks/block-signing-bypass"
 build_hook ja-style "$HOME/.agents/hooks/ja-style"
+build_hook ensure-command-timeout "$HOME/.agents/hooks/ensure-command-timeout"
 rm -f "$HOME/.claude/hooks/block-signing-bypass" "$HOME/.claude/hooks/ja-style" "$HOME/.agents/hooks/block-antigravity"

@@ -132,6 +132,7 @@ for name in linux-main windows-main darwin-main; do
   exts="$(externals_of "$name")"
   check "$name: poteto-modeは参照ファイルのみ展開しSKILL.mdを置かない" 'grep -qxF ".agents/skills/poteto-mode/references/agy-tools.md" <<<"$exts" && ! grep -qxF ".agents/skills/poteto-mode/SKILL.md" <<<"$exts"'
   check "$name: Antigravityのhooks.jsonに署名回避のフックがある" 'jq -e ".\"block-signing-bypass\".PreToolUse[0] | (.matcher | test(\"run_command\")) and (.hooks[0].command | test(\"block-signing-bypass\"))" "$work/$name/home/.gemini/config/hooks.json"'
+  check "$name: Antigravityのhooks.jsonにタイムアウト補完のフックがある" 'jq -e ".\"ensure-command-timeout\".PreToolUse[0] | .matcher == \"run_command\" and (.hooks[0].command | test(\"ensure-command-timeout\"))" "$work/$name/home/.gemini/config/hooks.json"'
   check "$name: Antigravityのhooks.jsonに日本語の表記のフックがある" 'jq -e "(.\"ja-style\".PostToolUse[0] | (.matcher | test(\"edit_file\")) and (.hooks[0].command | test(\"ja-style\"))) and (.\"ja-style\".PreInvocation[0].command | test(\"ja-style\"))" "$work/$name/home/.gemini/config/hooks.json"'
   check "$name: AntigravityのAGENTS.mdが共通の指示と一致" 'cmp -s "$work/$name/home/.gemini/AGENTS.md" "$root/home/.agent-instructions.md" && cmp -s "$work/$name/home/.gemini/config/AGENTS.md" "$root/home/.agent-instructions.md"'
   check "$name: 共通の自作スキルが.agents/skillsと.claude/skillsに同じ内容で置かれる" '(
@@ -155,7 +156,7 @@ for name in linux-main windows-main darwin-main; do
   check "$name: CodexのAGENTS.mdが共通の指示と一致" 'cmp -s "$work/$name/home/.codex/AGENTS.md" "$root/home/.agent-instructions.md"'
 done
 check "windows-main: Codexのhooks.jsonはcmd.exe経由で.exeを呼ぶ" 'jq -e "(.hooks.PreToolUse[0].hooks[0].command | startswith(\"cmd.exe /c \\\"\") and endswith(\"\\\\.agents\\\\hooks\\\\block-signing-bypass.exe\\\"\")) and (.hooks.PostToolUse[0].hooks[0].command | startswith(\"cmd.exe /c \\\"\") and endswith(\"\\\\.agents\\\\hooks\\\\ja-style.exe\\\"\"))" "$work/windows-main/home/.codex/hooks.json"'
-check "windows-main: Antigravityのhooks.jsonは.exeを呼ぶ" 'jq -e "(.\"block-signing-bypass\".PreToolUse[0].hooks[0].command | startswith(\"\\\"\") and endswith(\"\\\\.agents\\\\hooks\\\\block-signing-bypass.exe\\\"\")) and (.\"ja-style\".PostToolUse[0].hooks[0].command | startswith(\"\\\"\") and endswith(\"\\\\.agents\\\\hooks\\\\ja-style.exe\\\"\"))" "$work/windows-main/home/.gemini/config/hooks.json"'
+check "windows-main: Antigravityのhooks.jsonは.exeを呼ぶ" 'jq -e "(.\"block-signing-bypass\".PreToolUse[0].hooks[0].command | startswith(\"\\\"\") and endswith(\"\\\\.agents\\\\hooks\\\\block-signing-bypass.exe\\\"\")) and (.\"ensure-command-timeout\".PreToolUse[0].hooks[0].command | startswith(\"\\\"\") and endswith(\"\\\\.agents\\\\hooks\\\\ensure-command-timeout.exe\\\"\")) and (.\"ja-style\".PostToolUse[0].hooks[0].command | startswith(\"\\\"\") and endswith(\"\\\\.agents\\\\hooks\\\\ja-style.exe\\\"\"))" "$work/windows-main/home/.gemini/config/hooks.json"'
 # shellcheck disable=SC2034
 codex_json="$(toml_json windows-main "$work/windows-main/home/.codex/config.toml")"
 check "windows-main: Codex の設定が TOML として読める" '[ -n "$codex_json" ]'
