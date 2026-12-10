@@ -226,13 +226,25 @@ test("E1-3: retry limit exhaustion transitions to WAITING_HUMAN, enforces state 
   const env = makeTempRepo();
   try {
     assert.equal(runJigu(env.repo, env.stateDir, ["init", "--run-id", "r3", "--max-retries", "2", "--json"]).rc, 0);
-    const failCmd = `bad=${process.execPath} -e "console.error('AssertionError'); process.exit(1)"`;
+    const flagFile = join(env.root, "r3-flag.txt");
+    writeFileSync(flagFile, "fail", "utf8");
+    const script = join(env.root, "r3-gate.js");
+    writeFileSync(
+      script,
+      `const fs = require("node:fs");
+if (fs.readFileSync(${JSON.stringify(flagFile)}, "utf8").trim() === "fail") { console.error("AssertionError"); process.exit(1); }
+process.exit(0);
+`,
+      "utf8",
+    );
+    const toggleCmd = `bad="${process.execPath}" "${script}"`;
 
-    const g1 = runJigu(env.repo, env.stateDir, ["gate", "--run-id", "r3", "--cmd", failCmd, "--json"]);
+    const g1 = runJigu(env.repo, env.stateDir, ["gate", "--run-id", "r3", "--cmd", toggleCmd, "--json"]);
     assert.equal(g1.rc, 1);
     assert.equal((JSON.parse(g1.stdout) as { status: string }).status, "RUNNING");
 
-    const g2 = runJigu(env.repo, env.stateDir, ["gate", "--run-id", "r3", "--cmd", failCmd, "--json"]);
+    // Retrying without --cmd still runs the saved --cmd gate rather than dropping it
+    const g2 = runJigu(env.repo, env.stateDir, ["gate", "--run-id", "r3", "--json"]);
     assert.equal(g2.rc, 3);
     assert.equal((JSON.parse(g2.stdout) as { status: string }).status, "WAITING_HUMAN");
 
@@ -248,6 +260,7 @@ test("E1-3: retry limit exhaustion transitions to WAITING_HUMAN, enforces state 
       runJigu(env.repo, env.stateDir, ["state", "r3", "RUNNING", "--reason", "human fixed root cause"]).rc,
       0,
     );
+    writeFileSync(flagFile, "ok", "utf8");
     const g4 = runJigu(env.repo, env.stateDir, ["gate", "--run-id", "r3", "--json"]);
     assert.equal(g4.rc, 0);
     assert.equal((JSON.parse(g4.stdout) as { status: string }).status, "GATED");

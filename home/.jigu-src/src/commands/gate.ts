@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { artifactsDir, getRun, inTx, latestRunForRepo, nowIso, openDb, recordEvent } from "../db.ts";
+import { artifactsDir, getRun, inTx, latestRunForRepo, nowIso, openDb, parseSavedCmds, recordEvent } from "../db.ts";
 import { computeInputFingerprint, fileHashOrNone, lockfilesHash } from "../fingerprint.ts";
 import { classifyFailure, loadRepoConfig, resolveGates, runShellOrExec } from "../gates.ts";
 import {
@@ -123,7 +123,7 @@ export function cmdGate(cwd: string, opts: GateOptions): number {
       const specPath = opts.spec ? resolve(cwd, opts.spec) : activeRun.spec_path;
       const specHash = fileHashOrNone(specPath);
       const initialTree = worktreeTreeHash(top);
-      const effectiveCmds = opts.cmds ?? [];
+      const effectiveCmds = opts.cmds ?? parseSavedCmds(activeRun.cli_cmds_json);
       const cliCmdsJson = effectiveCmds.length > 0 ? JSON.stringify(effectiveCmds) : null;
       const { gates, gateDefHash, gatesConfigHash, touchedAcceptance, gateConfigWeakenings } = resolveGates(
         top,

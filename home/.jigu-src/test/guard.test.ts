@@ -345,18 +345,67 @@ test("G5: unconfigured repo logs UNGATED_PUSH without blocking and report comput
   }
 });
 
-test("G6: --cmd passed to gate is remembered by check without repeating --cmd", () => {
+test("G6: --cmd passed to init or gate persists across gate retries and check without repeating --cmd", () => {
   const env = makeRepoWithRemote(false);
   try {
     const customCmd = `smoke="${process.execPath}" -e "process.exit(0)"`;
-    const g = runJigu(env.repo, env.stateDir, ["gate", "--cmd", customCmd, "--json"]);
+    assert.equal(runJigu(env.repo, env.stateDir, ["init", "--cmd", customCmd, "--json"]).rc, 0);
+
+    // Gate without --cmd inherits saved --cmd from init
+    const g = runJigu(env.repo, env.stateDir, ["gate", "--json"]);
     assert.equal(g.rc, 0, g.stdout || g.stderr);
+    assert.deepEqual(
+      (JSON.parse(g.stdout) as { results: Array<{ gate: string }> }).results.map((r) => r.gate),
+      ["smoke"],
+    );
 
     const chk = runJigu(env.repo, env.stateDir, ["check", "--json"]);
     assert.equal(chk.rc, 0, chk.stdout || chk.stderr);
     const cJson = JSON.parse(chk.stdout) as { ok: boolean; gates: Array<{ gate: string; state: string }> };
     assert.equal(cJson.ok, true);
     assert.deepEqual(cJson.gates, [{ gate: "smoke", state: "PASS" }]);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("G11: status --brief reflects uncommitted/stale trees and legacy .wf/gates.json, and doctor reports structured checks", () => {
+  const env = makeRepoWithRemote(true);
+  try {
+    // Uncommitted change gated -> next must be 'git commit && git push'
+    writeFileSync(join(env.repo, "src", "app.js"), "export const x = 11;\n", "utf8");
+    assert.equal(runJigu(env.repo, env.stateDir, ["gate", "--json"]).rc, 0);
+    const uncommittedBrief = runJigu(env.repo, env.stateDir, ["status", "--brief"]);
+    assert.equal(uncommittedBrief.rc, 0);
+    assert.match(uncommittedBrief.stdout, /next: git commit && git push/);
+
+    // After committing -> next becomes 'git push'
+    gitIn(env.repo, ["commit", "-qam", "commit gated tree"]);
+    const committedBrief = runJigu(env.repo, env.stateDir, ["status", "--brief"]);
+    assert.match(committedBrief.stdout, /next: git push/);
+
+    // After mutating again -> stale -> next becomes 'jigu gate'
+    writeFileSync(join(env.repo, "src", "app.js"), "export const x = 12;\n", "utf8");
+    const staleBrief = runJigu(env.repo, env.stateDir, ["status", "--brief"]);
+    assert.match(staleBrief.stdout, /next: jigu gate/);
+
+    // Legacy .wf/gates.json warning when .jigu/gates.json is absent
+    const legacyEnv = makeRepoWithRemote(false);
+    try {
+      mkdirSync(join(legacyEnv.repo, ".wf"), { recursive: true });
+      writeFileSync(join(legacyEnv.repo, ".wf", "gates.json"), '{"default_gates":[]}\n', "utf8");
+      const legacyBrief = runJigu(legacyEnv.repo, legacyEnv.stateDir, ["status", "--brief"]);
+      assert.equal(legacyBrief.rc, 0);
+      assert.match(legacyBrief.stdout, /legacy \.wf\/gates\.json/);
+
+      const doc = runJigu(legacyEnv.repo, legacyEnv.stateDir, ["doctor", "--json"]);
+      const docJson = JSON.parse(doc.stdout) as { checks: Array<{ name: string; status: string }> };
+      assert.equal(docJson.checks.find((c) => c.name === "node_version")?.status, "PASS");
+      assert.equal(docJson.checks.find((c) => c.name === "state_db")?.status, "PASS");
+      assert.equal(docJson.checks.find((c) => c.name === "legacy_wf_config")?.status, "WARN");
+    } finally {
+      legacyEnv.cleanup();
+    }
   } finally {
     env.cleanup();
   }

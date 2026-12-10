@@ -1,6 +1,8 @@
-import { getRun, latestRunForRepo, openDb } from "../db.ts";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { getRun, latestRunForRepo, latestVerifiedTree, openDb } from "../db.ts";
 import { loadRepoConfig } from "../gates.ts";
-import { currentBranch, repoTop, tryRepoTop } from "../git.ts";
+import { currentBranch, headSha, repoTop, tryCommitTree, tryRepoTop, worktreeTreeHash } from "../git.ts";
 import { computeNextCommand, reconcileLandedRuns } from "../reconcile.ts";
 import { isPidAlive } from "../state-machine.ts";
 
@@ -19,6 +21,7 @@ export function cmdStatus(cwd: string, opts: StatusOptions): number {
     return 0;
   }
   const branch = currentBranch(top);
+  const legacyWfConfig = existsSync(join(top, ".wf", "gates.json"));
   let configInfo: { exists: boolean; gateNames: string[]; addonCount: number; error: string | null };
   try {
     const loaded = loadRepoConfig(top);
@@ -41,7 +44,22 @@ export function cmdStatus(cwd: string, opts: StatusOptions): number {
   try {
     reconcileLandedRuns(db, top);
     const run = opts.runId ? getRun(db, opts.runId) : latestRunForRepo(db, top, branch);
-    const next = computeNextCommand({ hasConfig: configInfo.exists, run });
+
+    let next = computeNextCommand({ hasConfig: configInfo.exists, run });
+    if (run && run.status === "GATED") {
+      const verifiedTree = latestVerifiedTree(db, run.run_id);
+      if (verifiedTree) {
+        const curTree = worktreeTreeHash(top);
+        const curHeadTree = tryCommitTree(top, headSha(top));
+        if (curTree !== verifiedTree) {
+          next = "jigu gate";
+        } else if (curHeadTree !== verifiedTree) {
+          next = "git commit && git push";
+        } else {
+          next = "git push";
+        }
+      }
+    }
 
     if (opts.brief) {
       if (configInfo.error) {
@@ -49,9 +67,13 @@ export function cmdStatus(cwd: string, opts: StatusOptions): number {
         return 0;
       }
       if (!configInfo.exists) {
-        console.log(
-          `jigu: not configured (.jigu/gates.json missing) | pushes are logged as UNGATED_PUSH | next: jigu setup`,
-        );
+        if (legacyWfConfig) {
+          console.log(
+            `jigu: legacy .wf/gates.json found — migrate to .jigu/gates.json (pushes currently logged as UNGATED_PUSH)`,
+          );
+        } else {
+          console.log(`jigu: not configured (.jigu/gates.json missing; optional: jigu setup)`);
+        }
         return 0;
       }
       const gateSummary = [
@@ -72,7 +94,9 @@ export function cmdStatus(cwd: string, opts: StatusOptions): number {
 
     if (!run) {
       console.log(
-        opts.asJson ? JSON.stringify({ found: false, configured: configInfo.exists, next }) : "No jigu run found.",
+        opts.asJson
+          ? JSON.stringify({ found: false, configured: configInfo.exists, legacy_wf_config: legacyWfConfig, next })
+          : "No jigu run found.",
       );
       return 1;
     }
@@ -90,6 +114,7 @@ export function cmdStatus(cwd: string, opts: StatusOptions): number {
     const out = {
       found: true,
       configured: configInfo.exists,
+      legacy_wf_config: legacyWfConfig,
       run,
       stale_owner_detected: staleOwner,
       recent_gates: gates,

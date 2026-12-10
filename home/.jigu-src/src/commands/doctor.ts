@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { accessSync, constants, existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { latestRunForRepo, openDb, stateRoot } from "../db.ts";
 import { loadRepoConfig } from "../gates.ts";
 import { currentBranch, git, tryRepoTop } from "../git.ts";
@@ -10,6 +10,17 @@ interface CheckItem {
   name: string;
   status: "PASS" | "WARN" | "FAIL";
   detail: string;
+}
+
+function isExecutable(filePath: string): boolean {
+  if (!existsSync(filePath)) return false;
+  if (process.platform === "win32") return true;
+  try {
+    accessSync(filePath, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function cmdDoctor(cwd: string, asJson: boolean): number {
@@ -47,7 +58,7 @@ export function cmdDoctor(cwd: string, asJson: boolean): number {
     .map((l) => l.trim())
     .find((l) => l.length > 0);
   if (resolved.status === 0 && firstHit) {
-    const inExpected = resolve(firstHit).toLowerCase().startsWith(expectedBinDir.toLowerCase());
+    const inExpected = dirname(resolve(firstHit)).toLowerCase() === expectedBinDir.toLowerCase();
     checks.push({
       name: "cli_resolution",
       status: inExpected ? "PASS" : "WARN",
@@ -57,7 +68,7 @@ export function cmdDoctor(cwd: string, asJson: boolean): number {
     checks.push({
       name: "cli_resolution",
       status: "FAIL",
-      detail: `'jigu' not found on PATH (expected under ${expectedBinDir})`,
+      detail: `'jigu' not found on PATH (expected in ${expectedBinDir})`,
     });
   }
 
@@ -79,6 +90,16 @@ export function cmdDoctor(cwd: string, asJson: boolean): number {
     }
   }
 
+  // Legacy ~/.local/state/wf/wf.sqlite notice
+  const legacyDb = join(homedir(), ".local", "state", "wf", "wf.sqlite");
+  if (existsSync(legacyDb)) {
+    checks.push({
+      name: "legacy_wf_state",
+      status: "WARN",
+      detail: `Legacy wf DB exists at ${legacyDb} (jigu uses ${join(stateRoot(), "jigu.sqlite")})`,
+    });
+  }
+
   // 4. Git hooks & repo config
   const top = tryRepoTop(cwd);
   if (top) {
@@ -87,17 +108,27 @@ export function cmdDoctor(cwd: string, asJson: boolean): number {
     if (effHooks.rc === 0 && effHooks.stdout) {
       const hooksDir = resolve(top, effHooks.stdout.replace(/^~(?=$|[\\/])/, homedir()));
       const prePush = join(hooksDir, "pre-push");
-      const hasJigu = existsSync(prePush) && readFileSync(prePush, "utf8").includes("jigu");
+      const execOk = isExecutable(prePush);
+      const hasJigu = execOk && readFileSync(prePush, "utf8").includes("jigu");
       checks.push({
         name: "git_pre_push_hook",
         status: hasJigu ? "PASS" : "WARN",
-        detail: `core.hooksPath=${effHooks.stdout} (${localHooks.rc === 0 ? "local" : "global"}), pre-push calls jigu=${hasJigu}`,
+        detail: `core.hooksPath=${effHooks.stdout} (${localHooks.rc === 0 ? "local" : "global"}), executable=${execOk}, calls jigu=${hasJigu}`,
       });
     } else {
       checks.push({
         name: "git_pre_push_hook",
         status: "WARN",
         detail: "core.hooksPath is not configured",
+      });
+    }
+
+    const legacyCfg = join(top, ".wf", "gates.json");
+    if (existsSync(legacyCfg)) {
+      checks.push({
+        name: "legacy_wf_config",
+        status: "WARN",
+        detail: `Legacy ${legacyCfg} exists — migrate to .jigu/gates.json`,
       });
     }
 
@@ -108,7 +139,7 @@ export function cmdDoctor(cwd: string, asJson: boolean): number {
         status: cfg.exists ? "PASS" : "WARN",
         detail: cfg.exists
           ? `.jigu/gates.json valid (default_gates=${(cfg.config.default_gates ?? []).length}, path_addons=${(cfg.config.path_addons ?? []).length})`
-          : ".jigu/gates.json not found (run 'jigu setup')",
+          : ".jigu/gates.json not found (optional: run 'jigu setup')",
       });
     } catch (err) {
       checks.push({
