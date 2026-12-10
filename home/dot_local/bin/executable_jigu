@@ -7,4 +7,14 @@ if command -v node >/dev/null 2>&1; then
     exec node "$dir/jigu.mjs" "$@"
   fi
 fi
-exec mise exec node@26 -- node "$dir/jigu.mjs" "$@"
+mise_bin="$(command -v mise 2>/dev/null || true)"
+if [ -z "$mise_bin" ] && [ -x "$HOME/.local/bin/mise" ]; then
+  mise_bin="$HOME/.local/bin/mise"
+elif [ -z "$mise_bin" ] && [ -x "/opt/homebrew/bin/mise" ]; then
+  mise_bin="/opt/homebrew/bin/mise"
+fi
+if [ -z "$mise_bin" ]; then
+  echo "jigu: node 26+ or mise not found" >&2
+  exit 127
+fi
+exec "$mise_bin" exec node@26 -- node "$dir/jigu.mjs" "$@"

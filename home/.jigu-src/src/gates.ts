@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { lstatSync, readFileSync, type Stats } from "node:fs";
-import { join } from "node:path";
+import { existsSync, lstatSync, readFileSync, type Stats } from "node:fs";
+import { join, resolve } from "node:path";
 import picomatch from "picomatch";
 import { sha256 } from "./fingerprint.ts";
 import { changedFilesSince, git } from "./git.ts";
@@ -210,6 +210,22 @@ function gateTimeoutMs(): number {
   return Number.isFinite(raw) && raw > 0 ? raw : 600_000;
 }
 
+function winQuoteArg(arg: string): string {
+  if (arg.length === 0) return '""';
+  if (!/[\s"&|<>^()]/.test(arg)) return arg;
+  return `"${arg.replace(/"/g, '""')}"`;
+}
+
+function shouldRetryViaWinShell(first: string, cwd: string, errCode: string | null): boolean {
+  if (process.platform !== "win32") return false;
+  if (errCode !== "ENOENT" && errCode !== "EINVAL") return false;
+  if (/\.(cmd|bat)$/i.test(first)) return true;
+  if (existsSync(resolve(cwd, `${first}.bat`)) || existsSync(resolve(cwd, `${first}.cmd`))) return true;
+  const whereRes = spawnSync("where.exe", [first], { encoding: "utf8" });
+  if (whereRes.status !== 0) return false;
+  return (whereRes.stdout ?? "").split(/\r?\n/).some((line) => /\.(cmd|bat)$/i.test(line.trim()));
+}
+
 export function runShellOrExec(
   cmd: string[],
   cwd: string,
@@ -219,13 +235,24 @@ export function runShellOrExec(
   const expanded = cmd.map((part) => part.replaceAll("{artifacts_dir}", artDir).replaceAll("{base_sha}", baseSha));
   const opts = { cwd, encoding: "utf8" as const, timeout: gateTimeoutMs(), maxBuffer: 64 * 1024 * 1024 };
   const t0 = Date.now();
-  const first = expanded[0] ?? "";
-  const res =
+  let first = expanded[0] ?? "";
+  if (process.platform === "win32" && expanded.length > 1 && /(?:^|[\\/])gradlew$/i.test(first)) {
+    const bat = `${first}.bat`;
+    if (existsSync(resolve(cwd, bat))) {
+      first = bat.replace(/\//g, "\\");
+    }
+  }
+  let res =
     expanded.length === 1
       ? spawnSync(first, { ...opts, shell: true })
       : spawnSync(first, expanded.slice(1), { ...opts, shell: false });
+  let errCode = (res.error as NodeJS.ErrnoException | undefined)?.code ?? null;
+  if (expanded.length > 1 && shouldRetryViaWinShell(first, cwd, errCode)) {
+    const line = [first, ...expanded.slice(1)].map(winQuoteArg).join(" ");
+    res = spawnSync(line, { ...opts, shell: true });
+    errCode = (res.error as NodeJS.ErrnoException | undefined)?.code ?? null;
+  }
   const durationMs = Date.now() - t0;
-  const errCode = (res.error as NodeJS.ErrnoException | undefined)?.code ?? null;
   let rc: number;
   if (res.error) {
     rc = errCode === "ENOENT" || errCode === "EACCES" ? 127 : 124;

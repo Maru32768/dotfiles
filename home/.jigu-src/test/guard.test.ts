@@ -362,13 +362,14 @@ test("G6: --cmd passed to gate is remembered by check without repeating --cmd", 
   }
 });
 
-test("G7: jigu setup auto-detects repo config, installs local pre-push hook idempotently, and exits 1 on unknown repos", () => {
+test("G7: jigu setup auto-detects repo config, TODO template fails gate, and installed pre-push hook preserves stdin and exit code", () => {
   const env = makeRepoWithRemote(false);
   try {
-    // Unknown repo -> TODO template + exit 1
+    // Unknown repo -> TODO template + exit 1, and running gate on TODO template fails
     const unknown = runJigu(env.repo, env.stateDir, ["setup", "--json"]);
     assert.equal(unknown.rc, 1);
     assert.equal(existsSync(join(env.repo, ".jigu", "gates.json")), true);
+    assert.equal(runJigu(env.repo, env.stateDir, ["gate", "--approve-acceptance-change", "--json"]).rc, 1);
 
     // Add package.json + local hooksPath -> --force --install-hook -> exit 0
     writeFileSync(
@@ -377,7 +378,11 @@ test("G7: jigu setup auto-detects repo config, installs local pre-push hook idem
       "utf8",
     );
     mkdirSync(join(env.repo, ".githooks"), { recursive: true });
-    writeFileSync(join(env.repo, ".githooks", "pre-push"), "#!/usr/bin/env bash\necho existing\n", "utf8");
+    writeFileSync(
+      join(env.repo, ".githooks", "pre-push"),
+      '#!/usr/bin/env bash\nread -r line || true\necho "GOT:$line"\nexit 7\n',
+      "utf8",
+    );
     gitIn(env.repo, ["config", "--local", "core.hooksPath", ".githooks"]);
 
     const detected = runJigu(env.repo, env.stateDir, ["setup", "--force", "--install-hook", "--json"]);
@@ -386,8 +391,22 @@ test("G7: jigu setup auto-detects repo config, installs local pre-push hook idem
     assert.equal(dJson.ok, true);
     assert.equal(dJson.hook.status, "installed");
 
-    const hookText = readFileSync(join(env.repo, ".githooks", "pre-push"), "utf8");
+    const hookPath = join(env.repo, ".githooks", "pre-push");
+    const hookText = readFileSync(hookPath, "utf8");
     assert.match(hookText, /jigu guard pre-push/);
+
+    // Execute generated hook without jigu on PATH: must preserve stdin and existing hook exit code 7
+    const bash = process.platform === "win32" ? "C:\\Program Files\\Git\\bin\\bash.exe" : "bash";
+    if (process.platform !== "win32" || existsSync(bash)) {
+      const execRes = spawnSync(bash, [hookPath, "origin"], {
+        cwd: env.repo,
+        input: "refs/heads/main aaa refs/heads/main bbb\n",
+        env: { PATH: process.platform === "win32" ? "C:\\Program Files\\Git\\usr\\bin" : "/usr/bin:/bin" },
+        encoding: "utf8",
+      });
+      assert.equal(execRes.status, 7, execRes.stderr);
+      assert.match(execRes.stdout, /GOT:refs\/heads\/main aaa refs\/heads\/main bbb/);
+    }
 
     // Second run is idempotent
     const second = runJigu(env.repo, env.stateDir, ["setup", "--install-hook", "--json"]);

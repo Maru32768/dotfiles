@@ -258,7 +258,7 @@ test("U-7: changedFilesSince lists both sides of a move and keeps non-ASCII path
   }
 });
 
-test("U-8: runShellOrExec expands {base_sha} and {artifacts_dir}", () => {
+test("U-8: runShellOrExec expands {base_sha} and {artifacts_dir} and executes npm on Windows", () => {
   const res = runShellOrExec(
     [process.execPath, "-e", "console.log(process.argv.slice(1).join(' '))", "{base_sha}", "{artifacts_dir}/x"],
     tmpdir(),
@@ -267,4 +267,7 @@ test("U-8: runShellOrExec expands {base_sha} and {artifacts_dir}", () => {
   );
   assert.equal(res.rc, 0);
   assert.equal(res.stdout.trim(), "abc123 /art/x");
+
+  const npmRes = runShellOrExec(["npm", "--version"], tmpdir(), "/art", "abc123");
+  assert.equal(npmRes.rc, 0, npmRes.stderr);
 });

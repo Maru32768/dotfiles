@@ -69,7 +69,7 @@ function detectRepoConfig(top: string): { config: RepoGatesConfig; detected: boo
     pathAddons.push({
       name: "server-test",
       patterns: ["server/**"],
-      cmd: ["./gradlew", "-p", "server", "test"],
+      cmd: ["./server/gradlew", "-p", "server", "test"],
     });
   }
 
@@ -84,7 +84,12 @@ function detectRepoConfig(top: string): { config: RepoGatesConfig; detected: boo
       detected: false,
       signals,
       config: {
-        default_gates: [{ name: "TODO-replace-me", cmd: ["echo", "TODO: configure gates in .jigu/gates.json"] }],
+        default_gates: [
+          {
+            name: "TODO-replace-me",
+            cmd: ["node", "-e", "console.error('TODO: configure gates in .jigu/gates.json'); process.exit(1)"],
+          },
+        ],
         path_addons: [],
         protected_acceptance_tests: [".jigu/gates.json"],
       },
@@ -110,6 +115,20 @@ function detectRepoConfig(top: string): { config: RepoGatesConfig; detected: boo
   };
 }
 
+const HOOK_SNIPPET = [
+  "# jigu pre-push guard (begin)",
+  "if command -v jigu >/dev/null 2>&1; then",
+  '  _jigu_in="$(mktemp)"',
+  "  trap 'rm -f \"$_jigu_in\"' EXIT",
+  '  cat > "$_jigu_in"',
+  "  _jigu_rc=0",
+  '  jigu guard pre-push --stdin --fail-open --remote "${1:-origin}" < "$_jigu_in" || _jigu_rc=$?',
+  '  if [ "$_jigu_rc" -eq 1 ]; then exit 1; fi',
+  '  exec < "$_jigu_in"',
+  "fi",
+  "# jigu pre-push guard (end)",
+].join("\n");
+
 function installLocalPrePushHook(top: string): {
   status: "installed" | "already_present" | "no_local_hooks_path";
   path?: string;
@@ -121,15 +140,27 @@ function installLocalPrePushHook(top: string): {
   const hookDir = resolve(top, localHooksPath.stdout);
   mkdirSync(hookDir, { recursive: true });
   const prePush = join(hookDir, "pre-push");
-  const snippet = "command -v jigu >/dev/null 2>&1 && jigu guard pre-push --stdin --fail-open";
 
   if (existsSync(prePush)) {
     const existing = readFileSync(prePush, "utf8");
     if (existing.includes("jigu guard pre-push") || existing.includes("jigu check-push")) {
       return { status: "already_present", path: prePush };
     }
-    const nl = existing.endsWith("\n") ? "" : "\n";
-    writeFileSync(prePush, `${existing}${nl}\n${snippet}\n`, "utf8");
+    const nl = existing.includes("\r\n") ? "\r\n" : "\n";
+    let updated: string;
+    if (existing.startsWith("#!")) {
+      const firstBreak = existing.indexOf("\n");
+      if (firstBreak >= 0) {
+        const shebang = existing.slice(0, firstBreak + 1);
+        const body = existing.slice(firstBreak + 1);
+        updated = `${shebang}${HOOK_SNIPPET.replaceAll("\n", nl)}${nl}${body}`;
+      } else {
+        updated = `${existing}${nl}${HOOK_SNIPPET.replaceAll("\n", nl)}${nl}`;
+      }
+    } else {
+      updated = `${HOOK_SNIPPET.replaceAll("\n", nl)}${nl}${existing}`;
+    }
+    writeFileSync(prePush, updated, "utf8");
     try {
       chmodSync(prePush, 0o755);
     } catch {
@@ -138,7 +169,7 @@ function installLocalPrePushHook(top: string): {
     return { status: "installed", path: prePush };
   }
 
-  writeFileSync(prePush, `#!/usr/bin/env bash\nset -euo pipefail\n${snippet}\n`, "utf8");
+  writeFileSync(prePush, `#!/usr/bin/env bash\nset -euo pipefail\n${HOOK_SNIPPET}\n`, "utf8");
   try {
     chmodSync(prePush, 0o755);
   } catch {

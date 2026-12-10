@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Global core.hooksPath shadows .git/hooks/*, so forward non-pre-push hooks to the repo's common git dir.
+hook_name="${1:?hook name required}"
+shift
+
+common_dir="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+if [ -z "$common_dir" ]; then
+  exit 0
+fi
+
+local_hook="$common_dir/hooks/$hook_name"
+self_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [ -x "$local_hook" ]; then
+  local_dir="$(cd "$(dirname "$local_hook")" && pwd)"
+  if [ "$local_dir" != "$self_dir" ]; then
+    exec "$local_hook" "$@"
+  fi
+fi
