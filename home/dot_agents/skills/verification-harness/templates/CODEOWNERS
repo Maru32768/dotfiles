@@ -7,10 +7,10 @@
 # 守るもの: 承認済みのオラクル、ゲートの定義と入口、CIのワークフロー、このファイル自身。
 /.github/CODEOWNERS                @CHANGE_ME_OWNER
 /.github/workflows/                @CHANGE_ME_OWNER
-/.wf/gates.json                    @CHANGE_ME_OWNER
+/.jigu/gates.json                  @CHANGE_ME_OWNER
 /package.json                      @CHANGE_ME_OWNER
 /scripts/check-tier0-guards.sh     @CHANGE_ME_OWNER
 /tests/acceptance/                 @CHANGE_ME_OWNER
 /tests/approved/__snapshots__/     @CHANGE_ME_OWNER
-# 実機検証の入口。.wf/gates.jsonのtier1-live-verifyのcmdが呼ぶスクリプトに合わせて直す。
+# 実機検証の入口。.jigu/gates.jsonのtier1-live-verifyのcmdが呼ぶスクリプトに合わせて直す。
 /.claude/skills/verify/            @CHANGE_ME_OWNER

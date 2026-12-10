@@ -1,10 +1,12 @@
 {{- $signingBin := joinPath .chezmoi.homeDir ".agents" "hooks" "block-signing-bypass" -}}
 {{- $jaStyleBin := joinPath .chezmoi.homeDir ".agents" "hooks" "ja-style" -}}
 {{- $timeoutBin := joinPath .chezmoi.homeDir ".agents" "hooks" "ensure-command-timeout" -}}
+{{- $jiguGuardBin := joinPath .chezmoi.homeDir ".agents" "hooks" "jigu-guard" -}}
 {{- if eq .chezmoi.os "windows" -}}
 {{-   $signingBin = printf "%s.exe" $signingBin | replace "/" "\\" -}}
 {{-   $jaStyleBin = printf "%s.exe" $jaStyleBin | replace "/" "\\" -}}
 {{-   $timeoutBin = printf "%s.exe" $timeoutBin | replace "/" "\\" -}}
+{{-   $jiguGuardBin = printf "%s.exe" $jiguGuardBin | replace "/" "\\" -}}
 {{- end -}}
 {
   "block-signing-bypass": {
@@ -32,6 +34,27 @@
             "timeout": 10
           }
         ]
+      }
+    ]
+  },
+  "jigu-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": {{ printf "\"%s\"" $jiguGuardBin | toJson }},
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": {{ printf "\"%s\"" $jiguGuardBin | toJson }},
+        "timeout": 10
       }
     ]
   },

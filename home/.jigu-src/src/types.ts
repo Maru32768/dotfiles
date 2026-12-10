@@ -56,22 +56,18 @@ export interface RunRow {
   run_id: string;
   stack_id: string | null;
   repo_root: string;
+  git_common_dir: string | null;
   branch: string;
   base_sha: string;
   status: RunStatus;
   spec_path: string | null;
   spec_hash: string;
   gate_def_hash: string;
+  cli_cmds_json: string | null;
   risk: string;
   retry_count: number;
   max_retries: number;
   owner_pid: number;
   created_at: string;
   updated_at: string;
-}
-
-export interface ParsedCliArgs {
-  pos: string[];
-  flags: Record<string, string[]>;
-  bools: Set<string>;
 }

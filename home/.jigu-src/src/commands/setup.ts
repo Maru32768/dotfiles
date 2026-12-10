@@ -1,0 +1,194 @@
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { git, repoTop } from "../git.ts";
+import type { RepoGatesConfig } from "../types.ts";
+
+export interface SetupOptions {
+  installHook: boolean;
+  force: boolean;
+  asJson: boolean;
+}
+
+interface PackageJsonShape {
+  scripts?: Record<string, string>;
+}
+
+function readPackageScripts(pkgPath: string): Record<string, string> {
+  try {
+    const parsed = JSON.parse(readFileSync(pkgPath, "utf8")) as PackageJsonShape;
+    return parsed.scripts ?? {};
+  } catch {
+    return {};
+  }
+}
+
+function detectRepoConfig(top: string): { config: RepoGatesConfig; detected: boolean; signals: string[] } {
+  const defaultGates: NonNullable<RepoGatesConfig["default_gates"]> = [];
+  const pathAddons: NonNullable<RepoGatesConfig["path_addons"]> = [];
+  const signals: string[] = [];
+
+  const rootPkg = join(top, "package.json");
+  if (existsSync(rootPkg)) {
+    const scripts = readPackageScripts(rootPkg);
+    signals.push("package.json");
+    if (scripts.check) {
+      defaultGates.push({ name: "check", cmd: ["npm", "run", "check"] });
+    } else {
+      if (scripts.lint) defaultGates.push({ name: "lint", cmd: ["npm", "run", "lint"] });
+      if (scripts.typecheck) defaultGates.push({ name: "typecheck", cmd: ["npm", "run", "typecheck"] });
+      if (scripts.test) defaultGates.push({ name: "test", cmd: ["npm", "test"] });
+    }
+  }
+
+  const webPkg = join(top, "web", "package.json");
+  if (existsSync(webPkg)) {
+    const scripts = readPackageScripts(webPkg);
+    signals.push("web/package.json");
+    if (scripts.check) {
+      pathAddons.push({ name: "web-check", patterns: ["web/**"], cmd: ["npm", "--prefix", "web", "run", "check"] });
+    } else if (scripts.test) {
+      pathAddons.push({ name: "web-test", patterns: ["web/**"], cmd: ["npm", "--prefix", "web", "test"] });
+    }
+  }
+
+  if (existsSync(join(top, "Cargo.toml"))) {
+    signals.push("Cargo.toml");
+    defaultGates.push({ name: "cargo-test", cmd: ["cargo", "test"] });
+  }
+
+  if (existsSync(join(top, "go.mod"))) {
+    signals.push("go.mod");
+    defaultGates.push({ name: "go-test", cmd: ["go", "test", "./..."] });
+  }
+
+  if (existsSync(join(top, "gradlew"))) {
+    signals.push("gradlew");
+    defaultGates.push({ name: "gradle-test", cmd: ["./gradlew", "test"] });
+  } else if (existsSync(join(top, "server", "gradlew"))) {
+    signals.push("server/gradlew");
+    pathAddons.push({
+      name: "server-test",
+      patterns: ["server/**"],
+      cmd: ["./gradlew", "-p", "server", "test"],
+    });
+  }
+
+  if (existsSync(join(top, "pyproject.toml")) && defaultGates.length === 0) {
+    signals.push("pyproject.toml");
+    defaultGates.push({ name: "pytest", cmd: ["pytest"] });
+  }
+
+  const detected = defaultGates.length > 0 || pathAddons.length > 0;
+  if (!detected) {
+    return {
+      detected: false,
+      signals,
+      config: {
+        default_gates: [{ name: "TODO-replace-me", cmd: ["echo", "TODO: configure gates in .jigu/gates.json"] }],
+        path_addons: [],
+        protected_acceptance_tests: [".jigu/gates.json"],
+      },
+    };
+  }
+
+  // Promote first path_addon to default_gates if there were no root default gates.
+  if (defaultGates.length === 0 && pathAddons.length > 0) {
+    const first = pathAddons.shift();
+    if (first) {
+      defaultGates.push({ name: first.name, cmd: first.cmd });
+    }
+  }
+
+  return {
+    detected: true,
+    signals,
+    config: {
+      default_gates: defaultGates,
+      ...(pathAddons.length > 0 ? { path_addons: pathAddons } : {}),
+      protected_acceptance_tests: [".jigu/gates.json"],
+    },
+  };
+}
+
+function installLocalPrePushHook(top: string): {
+  status: "installed" | "already_present" | "no_local_hooks_path";
+  path?: string;
+} {
+  const localHooksPath = git(top, ["config", "--local", "--get", "core.hooksPath"]);
+  if (localHooksPath.rc !== 0 || !localHooksPath.stdout) {
+    return { status: "no_local_hooks_path" };
+  }
+  const hookDir = resolve(top, localHooksPath.stdout);
+  mkdirSync(hookDir, { recursive: true });
+  const prePush = join(hookDir, "pre-push");
+  const snippet = "command -v jigu >/dev/null 2>&1 && jigu guard pre-push --stdin --fail-open";
+
+  if (existsSync(prePush)) {
+    const existing = readFileSync(prePush, "utf8");
+    if (existing.includes("jigu guard pre-push") || existing.includes("jigu check-push")) {
+      return { status: "already_present", path: prePush };
+    }
+    const nl = existing.endsWith("\n") ? "" : "\n";
+    writeFileSync(prePush, `${existing}${nl}\n${snippet}\n`, "utf8");
+    try {
+      chmodSync(prePush, 0o755);
+    } catch {
+      // ignore chmod errors on Windows
+    }
+    return { status: "installed", path: prePush };
+  }
+
+  writeFileSync(prePush, `#!/usr/bin/env bash\nset -euo pipefail\n${snippet}\n`, "utf8");
+  try {
+    chmodSync(prePush, 0o755);
+  } catch {
+    // ignore chmod errors on Windows
+  }
+  return { status: "installed", path: prePush };
+}
+
+export function cmdSetup(cwd: string, opts: SetupOptions): number {
+  const top = repoTop(cwd);
+  const jiguDir = join(top, ".jigu");
+  const cfgPath = join(jiguDir, "gates.json");
+
+  let configStatus: "created" | "exists" | "todo_created" = "exists";
+  let signals: string[] = [];
+  let detected = true;
+
+  if (!existsSync(cfgPath) || opts.force) {
+    const res = detectRepoConfig(top);
+    detected = res.detected;
+    signals = res.signals;
+    mkdirSync(jiguDir, { recursive: true });
+    writeFileSync(cfgPath, `${JSON.stringify(res.config, null, 2)}\n`, "utf8");
+    configStatus = detected ? "created" : "todo_created";
+  }
+
+  const hookResult = opts.installHook ? installLocalPrePushHook(top) : null;
+  const ok = detected;
+  const out = {
+    ok,
+    config_path: cfgPath,
+    config_status: configStatus,
+    signals,
+    hook: hookResult,
+    next: ok ? "jigu gate" : `Edit ${cfgPath} and run jigu gate`,
+  };
+
+  if (opts.asJson) {
+    console.log(JSON.stringify(out, null, 2));
+  } else {
+    if (configStatus === "exists") {
+      console.log(`Already exists: ${cfgPath} (use --force to overwrite)`);
+    } else if (configStatus === "created") {
+      console.log(`Created ${cfgPath} (detected: ${signals.join(", ")})`);
+    } else {
+      console.error(`Created TODO template at ${cfgPath}: could not auto-detect project test commands.`);
+    }
+    if (hookResult) {
+      console.log(`Hook: ${hookResult.status}${hookResult.path ? ` (${hookResult.path})` : ""}`);
+    }
+  }
+  return ok ? 0 : 1;
+}

@@ -4,7 +4,7 @@
 #   2. fixed sleeps (waitForTimeout() in test files) or retry flags (--retries=N, --retries N) in test files and scripts
 #   3. more lint or type suppressions (eslint-disable, #[allow(, @ts-ignore, # type: ignore, as any) added than removed
 #
-# usage: check-tier0-guards.sh <base>   (or WF_BASE_SHA=<base>; in .wf/gates.json pass "{base_sha}")
+# usage: check-tier0-guards.sh <base>   (or JIGU_BASE_SHA=<base>; in .jigu/gates.json pass "{base_sha}")
 #
 # Reads the diff of the worktree (commits, staged and unstaged changes) against <base> and the untracked files that
 # are not ignored. Comment lines do not count for 1 and 2, and printf lines in test files (fixtures) count for none.
@@ -12,8 +12,8 @@
 set -uo pipefail
 
 die() { printf 'check-tier0-guards.sh: %s\n' "$1" >&2; exit 2; }
-base=${1:-${WF_BASE_SHA:-}}
-[ -n "$base" ] || die "usage: check-tier0-guards.sh <base> (or set WF_BASE_SHA)"
+base=${1:-${JIGU_BASE_SHA:-}}
+[ -n "$base" ] || die "usage: check-tier0-guards.sh <base> (or set JIGU_BASE_SHA)"
 top=$(git rev-parse --show-toplevel 2>/dev/null) || die "not inside a git worktree"
 git -C "$top" rev-parse --verify --quiet "$base^{commit}" > /dev/null || die "unknown base commit: $base"
 
@@ -34,7 +34,7 @@ findings=$(awk -v self="check-tier0-guards.sh" '
   function is_test(p) { return p ~ /(^|\/)(tests?|__tests__|e2e|spec)\// || p ~ /[._-](test|spec)\.[^\/]+$/ || base(p) ~ /^test_.*\.py$/ }
   function is_script(p) {
     return base(p) ~ /^(package\.json|Makefile|justfile|Justfile|mise\.toml|Taskfile\.ya?ml|tox\.ini|noxfile\.py)$/ ||
-      p ~ /\.(sh|bash|mk)$/ || p ~ /(^|\/)scripts\// || p ~ /^\.github\/workflows\// || p ~ /^\.wf\/gates\.json$/
+      p ~ /\.(sh|bash|mk)$/ || p ~ /(^|\/)scripts\// || p ~ /^\.github\/workflows\// || p ~ /^\.jigu\/gates\.json$/
   }
   /^diff --git / { hdr = 1; path = old = ""; next }
   # git ends ---/+++ names that contain a space with a tab.

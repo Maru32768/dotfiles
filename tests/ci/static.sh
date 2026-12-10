@@ -35,10 +35,11 @@ run_go() {
   (cd home/.hooks-src/block-signing-bypass && go vet ./... && go test ./...)
   (cd home/.hooks-src/ja-style && go vet ./... && go test ./...)
   (cd home/.hooks-src/ensure-command-timeout && go vet ./... && go test ./...)
+  (cd home/.hooks-src/jigu-guard && go vet ./... && go test ./...)
 }
 
-run_wf() {
-  (cd home/.wf-src && npm ci --no-audit --no-fund && npm run check && npm run build && WF_TEST_ENTRY=dist/wf.mjs npm test)
+run_jigu() {
+  (cd home/.jigu-src && npm ci --no-audit --no-fund && npm run check && npm run build && JIGU_TEST_ENTRY=dist/jigu.mjs npm test)
 }
 
 section "shellcheck" run_shellcheck
@@ -51,7 +52,7 @@ section "split-pr-stackのテスト" bash tests/ci/split-pr-stack-test.sh
 section "review-loopの記録のテスト" bash tests/ci/review-evidence-test.sh
 section "mutate.shのテスト" bash tests/ci/mutate-test.sh
 section "check-tier0-guards.shのテスト" bash tests/ci/check-tier0-guards-test.sh
-section "wfの検査とテスト" run_wf
+section "jiguの検査とテスト" run_jigu
 section "docs-redesignのスクリプトのテスト" bash tests/ci/docs-redesign-test.sh
 section "docs-overviewのスクリプトのテスト" bash tests/ci/docs-overview-test.sh
 section "update-skillsのテスト" bash tests/ci/update-skills-test.sh

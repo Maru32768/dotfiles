@@ -4,7 +4,7 @@ dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if command -v node >/dev/null 2>&1; then
   major="$(node -p 'parseInt(process.versions.node, 10)' 2>/dev/null || printf '0')"
   if [ "$major" -ge 26 ] 2>/dev/null; then
-    exec node "$dir/wf.mjs" "$@"
+    exec node "$dir/jigu.mjs" "$@"
   fi
 fi
-exec mise exec node@26 -- node "$dir/wf.mjs" "$@"
+exec mise exec node@26 -- node "$dir/jigu.mjs" "$@"

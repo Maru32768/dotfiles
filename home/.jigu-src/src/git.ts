@@ -16,6 +16,23 @@ export function repoTop(cwd: string): string {
   return resolve(res.stdout);
 }
 
+export function tryRepoTop(cwd: string): string | null {
+  const res = git(cwd, ["rev-parse", "--show-toplevel"]);
+  return res.rc === 0 && res.stdout ? resolve(res.stdout) : null;
+}
+
+export function currentBranch(top: string): string {
+  return git(top, ["rev-parse", "--abbrev-ref", "HEAD"]).stdout || "detached";
+}
+
+export function headSha(top: string): string {
+  const res = git(top, ["rev-parse", "--verify", "HEAD"]);
+  if (res.rc !== 0 || !res.stdout) {
+    throw new Error(`Cannot resolve HEAD in ${top}`);
+  }
+  return res.stdout;
+}
+
 export function resolveCommitSha(top: string, ref: string): string {
   const res = git(top, ["rev-parse", "--verify", `${ref}^{commit}`]);
   if (res.rc !== 0 || !res.stdout) {
@@ -24,13 +41,23 @@ export function resolveCommitSha(top: string, ref: string): string {
   return res.stdout;
 }
 
+export function tryResolveCommitSha(top: string, ref: string): string | null {
+  const res = git(top, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+  return res.rc === 0 && res.stdout ? res.stdout : null;
+}
+
+export function mergeBase(top: string, a: string, b: string): string | null {
+  const res = git(top, ["merge-base", a, b]);
+  return res.rc === 0 && res.stdout ? res.stdout : null;
+}
+
 export function worktreeTreeHash(top: string): string {
   const idxRes = git(top, ["rev-parse", "--path-format=absolute", "--git-path", "index"]);
   if (idxRes.rc !== 0) {
     throw new Error(`Cannot locate git index: ${idxRes.stderr}`);
   }
   const realIdx = idxRes.stdout;
-  const tmpDir = mkdtempSync(join(tmpdir(), "wf-idx-"));
+  const tmpDir = mkdtempSync(join(tmpdir(), "jigu-idx-"));
   const tmpIdx = join(tmpDir, "index");
   try {
     if (existsSync(realIdx)) {
@@ -76,6 +103,10 @@ export function changedFilesSince(top: string, baseSha: string): string[] {
   return [...files].toSorted();
 }
 
+export function changedFilesBetween(top: string, baseSha: string, targetSha: string): string[] {
+  return gitZ(top, ["diff", "--name-only", "--no-renames", "-z", baseSha, targetSha]).toSorted();
+}
+
 export function isAncestor(top: string, ancestorSha: string, descendantRef: string): boolean {
   return git(top, ["merge-base", "--is-ancestor", ancestorSha, descendantRef]).rc === 0;
 }
@@ -88,19 +119,43 @@ export function commitTree(top: string, sha: string): string {
   return res.stdout;
 }
 
+export function tryCommitTree(top: string, sha: string): string | null {
+  const res = git(top, ["rev-parse", "--verify", "--quiet", `${sha}^{tree}`]);
+  return res.rc === 0 && res.stdout ? res.stdout : null;
+}
+
 export function remoteDefaultHead(top: string): string | null {
   const res = git(top, ["rev-parse", "--verify", "--quiet", "refs/remotes/origin/HEAD^{commit}"]);
   return res.rc === 0 && res.stdout ? res.stdout : null;
 }
 
-function commonDir(dir: string): string | null {
+export function defaultBranchName(top: string): string {
+  const sym = git(top, ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]);
+  if (sym.rc === 0 && sym.stdout) {
+    return sym.stdout.replace(/^origin\//, "");
+  }
+  if (git(top, ["show-ref", "--verify", "--quiet", "refs/heads/main"]).rc === 0) return "main";
+  if (git(top, ["show-ref", "--verify", "--quiet", "refs/heads/master"]).rc === 0) return "master";
+  return "main";
+}
+
+export function commonDir(dir: string): string | null {
   const res = git(dir, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
   return res.rc === 0 && res.stdout ? resolve(res.stdout) : null;
 }
 
-// Runs from older wf versions store only the worktree top, so linked worktrees are matched by their common git dir.
-export function sameRepository(runRoot: string, top: string): boolean {
+// Runs from older versions may store only the worktree top, so linked worktrees are matched by their common git dir.
+export function sameRepository(runRoot: string, top: string, runCommonDir?: string | null): boolean {
   if (resolve(runRoot) === resolve(top)) return true;
+  const targetCd = commonDir(top);
+  if (!targetCd) return false;
+  if (runCommonDir && resolve(runCommonDir) === targetCd) return true;
   const a = commonDir(runRoot);
-  return a !== null && a === commonDir(top);
+  return a !== null && a === targetCd;
+}
+
+export function treesInRange(top: string, fromExclusive: string, toInclusive: string, maxCount = 50): string[] {
+  const res = git(top, ["log", "--format=%T", `-n`, String(maxCount), `${fromExclusive}..${toInclusive}`]);
+  if (res.rc !== 0 || !res.stdout) return [];
+  return res.stdout.split(/\r?\n/).filter((line) => line.length > 0);
 }

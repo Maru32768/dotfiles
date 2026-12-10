@@ -84,7 +84,7 @@ Testcontainersの実DBで、次の順に確かめる。
 ### verifyの登録
 
 1. リポジトリの`verify`スキル(無ければ`create-verification-skill`で作る)が呼ぶコマンドが実在することを確かめ、非対話で1回動かして終了コードと出力を見る。
-2. 動いたコマンドを`.wf/gates.json`の`path_addons`に、`{artifacts_dir}`を渡す形で登録する。`templates/gates.json`の`tier1-live-verify`は形の例なので、`cmd`を実在するコマンドに置き換える。`tier1-db-migration`と`tier1-authz-matrix`の`cmd`も同じく置き換える。
+2. 動いたコマンドを`.jigu/gates.json`の`path_addons`に、`{artifacts_dir}`を渡す形で登録する。`templates/gates.json`の`tier1-live-verify`は形の例なので、`cmd`を実在するコマンドに置き換える。`tier1-db-migration`と`tier1-authz-matrix`の`cmd`も同じく置き換える。
 3. 登録したコマンドの入口(スクリプト、`package.json`)を`protected_acceptance_tests`と`CODEOWNERS`の保護に含める。
 
 ### Browserの駆動と独立オラクル

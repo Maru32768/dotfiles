@@ -133,6 +133,7 @@ for name in linux-main windows-main darwin-main; do
   check "$name: poteto-modeは参照ファイルのみ展開しSKILL.mdを置かない" 'grep -qxF ".agents/skills/poteto-mode/references/agy-tools.md" <<<"$exts" && ! grep -qxF ".agents/skills/poteto-mode/SKILL.md" <<<"$exts"'
   check "$name: Antigravityのhooks.jsonに署名回避のフックがある" 'jq -e ".\"block-signing-bypass\".PreToolUse[0] | (.matcher | test(\"run_command\")) and (.hooks[0].command | test(\"block-signing-bypass\"))" "$work/$name/home/.gemini/config/hooks.json"'
   check "$name: Antigravityのhooks.jsonにタイムアウト補完のフックがある" 'jq -e ".\"ensure-command-timeout\".PreToolUse[0] | .matcher == \"run_command\" and (.hooks[0].command | test(\"ensure-command-timeout\"))" "$work/$name/home/.gemini/config/hooks.json"'
+  check "$name: Antigravityのhooks.jsonにjigu-guardのフックがある" 'jq -e "(.\"jigu-guard\".PreToolUse[0] | .matcher == \"run_command\" and (.hooks[0].command | test(\"jigu-guard\"))) and (.\"jigu-guard\".PreInvocation[0].command | test(\"jigu-guard\"))" "$work/$name/home/.gemini/config/hooks.json"'
   check "$name: Antigravityのhooks.jsonに日本語の表記のフックがある" 'jq -e "(.\"ja-style\".PostToolUse[0] | (.matcher | test(\"edit_file\")) and (.hooks[0].command | test(\"ja-style\"))) and (.\"ja-style\".PreInvocation[0].command | test(\"ja-style\"))" "$work/$name/home/.gemini/config/hooks.json"'
   check "$name: AntigravityのAGENTS.mdが共通の指示と一致" 'cmp -s "$work/$name/home/.gemini/AGENTS.md" "$root/home/.agent-instructions.md" && cmp -s "$work/$name/home/.gemini/config/AGENTS.md" "$root/home/.agent-instructions.md"'
   check "$name: 共通の自作スキルが.agents/skillsと.claude/skillsに同じ内容で置かれる" '(
@@ -151,12 +152,13 @@ blocked "linux-main: .codex/config.toml がない" '[ -e "$work/linux-main/home/
 blocked "darwin-main: .codex/config.toml がない" '[ -e "$work/darwin-main/home/.codex/config.toml" ]'
 for name in linux-main windows-main darwin-main; do
   check "$name: Codexのhooks.jsonにusage-logのSessionStartフックがある" 'jq -e ".hooks.SessionStart[0] | .matcher == \"startup\" and (.hooks[0].command | test(\"usage-log\"))" "$work/$name/home/.codex/hooks.json"'
+  check "$name: Codexのhooks.jsonにjigu-guardのフックがある" 'jq -e "(.hooks.SessionStart[1].hooks[0].command | test(\"jigu-guard\")) and (.hooks.PreToolUse[1] | .matcher == \"Bash\" and (.hooks[0].command | test(\"jigu-guard\")))" "$work/$name/home/.codex/hooks.json"'
   check "$name: Codexのhooks.jsonに署名回避のフックがある" 'jq -e ".hooks.PreToolUse[0] | .matcher == \"Bash|apply_patch\" and (.hooks[0].command | test(\"block-signing-bypass\"))" "$work/$name/home/.codex/hooks.json"'
   check "$name: Codexのhooks.jsonに日本語の表記のフックがある" 'jq -e ".hooks.PostToolUse[0] | .matcher == \"apply_patch\" and (.hooks[0].command | test(\"ja-style\"))" "$work/$name/home/.codex/hooks.json"'
   check "$name: CodexのAGENTS.mdが共通の指示と一致" 'cmp -s "$work/$name/home/.codex/AGENTS.md" "$root/home/.agent-instructions.md"'
 done
-check "windows-main: Codexのhooks.jsonはcmd.exe経由で.exeを呼ぶ" 'jq -e "(.hooks.PreToolUse[0].hooks[0].command | startswith(\"cmd.exe /c \\\"\") and endswith(\"\\\\.agents\\\\hooks\\\\block-signing-bypass.exe\\\"\")) and (.hooks.PostToolUse[0].hooks[0].command | startswith(\"cmd.exe /c \\\"\") and endswith(\"\\\\.agents\\\\hooks\\\\ja-style.exe\\\"\"))" "$work/windows-main/home/.codex/hooks.json"'
-check "windows-main: Antigravityのhooks.jsonは.exeを呼ぶ" 'jq -e "(.\"block-signing-bypass\".PreToolUse[0].hooks[0].command | startswith(\"\\\"\") and endswith(\"\\\\.agents\\\\hooks\\\\block-signing-bypass.exe\\\"\")) and (.\"ensure-command-timeout\".PreToolUse[0].hooks[0].command | startswith(\"\\\"\") and endswith(\"\\\\.agents\\\\hooks\\\\ensure-command-timeout.exe\\\"\")) and (.\"ja-style\".PostToolUse[0].hooks[0].command | startswith(\"\\\"\") and endswith(\"\\\\.agents\\\\hooks\\\\ja-style.exe\\\"\"))" "$work/windows-main/home/.gemini/config/hooks.json"'
+check "windows-main: Codexのhooks.jsonはcmd.exe経由で.exeを呼ぶ" 'jq -e "(.hooks.PreToolUse[0].hooks[0].command | startswith(\"cmd.exe /c \\\"\") and endswith(\"\\\\.agents\\\\hooks\\\\block-signing-bypass.exe\\\"\")) and (.hooks.PreToolUse[1].hooks[0].command | startswith(\"cmd.exe /c \\\"\") and endswith(\"\\\\.agents\\\\hooks\\\\jigu-guard.exe\\\"\")) and (.hooks.PostToolUse[0].hooks[0].command | startswith(\"cmd.exe /c \\\"\") and endswith(\"\\\\.agents\\\\hooks\\\\ja-style.exe\\\"\"))" "$work/windows-main/home/.codex/hooks.json"'
+check "windows-main: Antigravityのhooks.jsonは.exeを呼ぶ" 'jq -e "(.\"block-signing-bypass\".PreToolUse[0].hooks[0].command | startswith(\"\\\"\") and endswith(\"\\\\.agents\\\\hooks\\\\block-signing-bypass.exe\\\"\")) and (.\"ensure-command-timeout\".PreToolUse[0].hooks[0].command | startswith(\"\\\"\") and endswith(\"\\\\.agents\\\\hooks\\\\ensure-command-timeout.exe\\\"\")) and (.\"jigu-guard\".PreToolUse[0].hooks[0].command | startswith(\"\\\"\") and endswith(\"\\\\.agents\\\\hooks\\\\jigu-guard.exe\\\"\")) and (.\"ja-style\".PostToolUse[0].hooks[0].command | startswith(\"\\\"\") and endswith(\"\\\\.agents\\\\hooks\\\\ja-style.exe\\\"\"))" "$work/windows-main/home/.gemini/config/hooks.json"'
 # shellcheck disable=SC2034
 codex_json="$(toml_json windows-main "$work/windows-main/home/.codex/config.toml")"
 check "windows-main: Codex の設定が TOML として読める" '[ -n "$codex_json" ]'
@@ -165,13 +167,14 @@ check "windows-main: Codex の共通設定が優先される" 'jq -e ".windows.s
 check "Codex の設定がない環境でも共通設定から作れる" '[ "$(cm windows-main execute-template --with-stdin "$(cat "$root/home/dot_codex/modify_config.toml")" </dev/null | cm windows-main execute-template --with-stdin "{{ .chezmoi.stdin | fromToml | toJson }}")" = "$(toml_json windows-main "$root/home/.codex-config.toml")" ]'
 
 # --- 普段の環境 ---
-for file in .ssh/config .gnupg/gpg-agent.conf .claude/settings.json .claude/CLAUDE.md .tmux.conf .vimrc .local/bin/op-run .local/bin/split-pdf .local/bin/usage-log; do
+for file in .ssh/config .gnupg/gpg-agent.conf .claude/settings.json .claude/CLAUDE.md .tmux.conf .vimrc .local/bin/op-run .local/bin/split-pdf .local/bin/usage-log .local/bin/jigu .config/git/hooks/pre-push; do
   check "linux-main: $file がある" '[ -f "$work/linux-main/home/$file" ]'
 done
-for tool in op-run split-pdf usage-log; do
+for tool in op-run split-pdf usage-log jigu; do
   check "linux-main: $tool が実行できる" '[ -x "$work/linux-main/home/.local/bin/$tool" ]'
 done
-for file in .local/bin/op-run.ps1 .local/bin/op-run.cmd .local/bin/split-pdf.cmd .local/bin/usage-log.cmd .zshrc .zprofile; do
+check "linux-main: .config/git/hooks/pre-pushが実行できる" '[ -x "$work/linux-main/home/.config/git/hooks/pre-push" ]'
+for file in .local/bin/op-run.ps1 .local/bin/op-run.cmd .local/bin/split-pdf.cmd .local/bin/usage-log.cmd .local/bin/jigu.cmd .zshrc .zprofile; do
   blocked "linux-main: $file がない" '[ -e "$work/linux-main/home/$file" ]'
 done
 blocked "linux-main: plamo-server.cmd がない" '[ -e "$work/linux-main/home/.local/bin/plamo-server.cmd" ]'
@@ -182,11 +185,13 @@ max-cache-ttl-ssh 259200
 enable-ssh-support
 disable-scdaemon'
 check "linux-main: コミット署名が有効" 'grep -q "gpgsign = true" "$work/linux-main/home/.gitconfig"'
+check "linux-main: グローバルGitフックが有効" 'grep -q "hooksPath = ~/.config/git/hooks" "$work/linux-main/home/.gitconfig"'
 check "linux-main: Claude の設定にフックがある" 'jq -e ".hooks.PreToolUse[0].hooks[0].command | test(\"block-signing-bypass\")" "$work/linux-main/home/.claude/settings.json"'
+check "linux-main: Claudeの設定にjigu-guardのフックがある" 'jq -e "(.hooks.SessionStart[1].hooks[0].command | test(\"jigu-guard\")) and (.hooks.PreToolUse[1].hooks[0].command | test(\"jigu-guard\"))" "$work/linux-main/home/.claude/settings.json"'
 check "linux-main: Claude の設定に日本語の表記のフックがある" 'jq -e ".hooks.PostToolUse[0] | .matcher == \"Edit|Write\" and (.hooks[0].command | test(\"ja-style\"))" "$work/linux-main/home/.claude/settings.json"'
 # 初回は数分かかるので、セッションを待たせないようにバックグラウンドで動かす
 check "linux-main: 開始時に usage-log の collect をバックグラウンドで動かす" 'jq -e ".hooks.SessionStart[0].hooks[0] | .async == true and (.command | test(\"usage-log\\\" collect\"))" "$work/linux-main/home/.claude/settings.json"'
-equals "linux-main: 実行するスクリプト" "$(scripts_of linux-main)" "10-mise-install.sh 20-build-hooks.sh 25-build-wf.sh 30-vim-plugins.sh 40-claude-code.sh 50-gh-extensions.sh 60-t3-code.sh 65-t3-antigravity-hooks.sh"
+equals "linux-main: 実行するスクリプト" "$(scripts_of linux-main)" "10-mise-install.sh 20-build-hooks.sh 25-build-jigu.sh 30-vim-plugins.sh 40-claude-code.sh 50-gh-extensions.sh 60-t3-code.sh 65-t3-antigravity-hooks.sh"
 
 # --- knowledge-capture (docs/skills.md) ---
 # 許可を広げるときは、何を許すことになるかを確かめてから、期待する値を直す
@@ -264,7 +269,7 @@ equals "darwin-work: Claude への指示に出る話題" "$(topics_of darwin-wor
 check "CLAUDE.md はどの環境でも同じ" 'c="$work/linux-main/home/.claude/CLAUDE.md"; cmp -s "$c" "$work/windows-main/home/.claude/CLAUDE.md" && cmp -s "$c" "$work/linux-desktop/home/.claude/CLAUDE.md" && cmp -s "$c" "$work/darwin-main/home/.claude/CLAUDE.md" && cmp -s "$c" "$work/darwin-work/home/.claude/CLAUDE.md"'
 
 # --- Windows ---
-for file in .wslconfig OneDrive/Documents/PowerShell/Microsoft.PowerShell_profile.ps1 .claude/settings.json .claude/CLAUDE.md .vimrc .local/bin/op-run.ps1 .local/bin/op-run.cmd .local/bin/split-pdf .local/bin/split-pdf.cmd .local/bin/usage-log .local/bin/usage-log.cmd; do
+for file in .wslconfig OneDrive/Documents/PowerShell/Microsoft.PowerShell_profile.ps1 .claude/settings.json .claude/CLAUDE.md .vimrc .local/bin/op-run.ps1 .local/bin/op-run.cmd .local/bin/split-pdf .local/bin/split-pdf.cmd .local/bin/usage-log .local/bin/usage-log.cmd .local/bin/jigu .local/bin/jigu.cmd .config/git/hooks/pre-push; do
   check "windows-main: $file がある" '[ -f "$work/windows-main/home/$file" ]'
 done
 check "windows-main: plamo-server.cmd がある" '[ -f "$work/windows-main/home/.local/bin/plamo-server.cmd" ]'
@@ -278,7 +283,7 @@ max-cache-ttl 259200
 default-cache-ttl-ssh 86400
 max-cache-ttl-ssh 259200'
 check "windows-main: .vimrc が VS Code 用" 'cmp -s "$work/windows-main/home/.vimrc" "$root/home/.vimrc-files/vscode.vimrc"'
-equals "windows-main: 実行するスクリプト" "$(scripts_of windows-main)" "10-mise-install.ps1 20-build-hooks.ps1 25-build-wf.ps1 50-gh-extensions.ps1 60-t3-code.ps1 65-t3-antigravity-hooks.ps1"
+equals "windows-main: 実行するスクリプト" "$(scripts_of windows-main)" "10-mise-install.ps1 20-build-hooks.ps1 25-build-jigu.ps1 50-gh-extensions.ps1 60-t3-code.ps1 65-t3-antigravity-hooks.ps1"
 
 # --- WSL ではない PC (desktop) ---
 data_of() { cm "$1" data --format json | jq -r "$2"; }

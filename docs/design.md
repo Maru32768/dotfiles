@@ -38,8 +38,8 @@ home/                    chezmoi のソース
   .chezmoidata/          スキルの一覧
   .chezmoiexternals/     スキルを取ってくる external
   .hooks-src/            フックのソース
-  .wf-src/               着地前ゲートCLI(wf)のソース
-  run_*                  ツールの導入やフック･wfのビルド
+  .jigu-src/             着地前ゲートCLI(jigu)のソース
+  run_*                  ツールの導入やフック･jiguのビルド
 packages/                apt.txt、Brewfile (mac)、winget.json
 bootstrap.ps1            Windows の入口
 provision/               インスタンスの初期設定

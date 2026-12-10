@@ -17,7 +17,7 @@ import {
 import { RepoGatesConfigSchema, type RepoGatesConfig } from "../src/types.ts";
 
 function tempRepo(): { dir: string; git: (args: string[]) => string; cleanup: () => void } {
-  const dir = mkdtempSync(join(tmpdir(), "wf-unit-"));
+  const dir = mkdtempSync(join(tmpdir(), "jigu-unit-"));
   const git = (args: string[]) => {
     const r = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8" });
     if (r.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${r.stderr}`);
@@ -31,14 +31,14 @@ function tempRepo(): { dir: string; git: (args: string[]) => string; cleanup: ()
 }
 
 function writeConfig(dir: string, cfg: unknown): void {
-  mkdirSync(join(dir, ".wf"), { recursive: true });
-  writeFileSync(join(dir, ".wf", "gates.json"), typeof cfg === "string" ? cfg : JSON.stringify(cfg), "utf8");
+  mkdirSync(join(dir, ".jigu"), { recursive: true });
+  writeFileSync(join(dir, ".jigu", "gates.json"), typeof cfg === "string" ? cfg : JSON.stringify(cfg), "utf8");
 }
 
 const BASE_CFG: RepoGatesConfig = {
   default_gates: [{ name: "unit", cmd: ["npm", "test"], envBlockedExitCodes: [75] }],
   path_addons: [{ name: "ui", patterns: ["ui/**", "web/**"], cmd: ["npm", "run", "ui"] }],
-  protected_acceptance_tests: ["tests/acceptance/**", ".wf/gates.json"],
+  protected_acceptance_tests: ["tests/acceptance/**", ".jigu/gates.json"],
 };
 
 test("matchesAny handles nested globs, dotfiles, and Windows separators via picomatch", () => {
@@ -49,23 +49,23 @@ test("matchesAny handles nested globs, dotfiles, and Windows separators via pico
   assert.equal(matchesAny("src/core/db.ts", []), false);
 });
 
-test("loadRepoConfig validates .wf/gates.json strictly with Zod", () => {
-  const dir = mkdtempSync(join(tmpdir(), "wf-cfg-"));
+test("loadRepoConfig validates .jigu/gates.json strictly with Zod", () => {
+  const dir = mkdtempSync(join(tmpdir(), "jigu-cfg-"));
   try {
-    mkdirSync(join(dir, ".wf"), { recursive: true });
+    mkdirSync(join(dir, ".jigu"), { recursive: true });
     writeFileSync(
-      join(dir, ".wf", "gates.json"),
+      join(dir, ".jigu", "gates.json"),
       JSON.stringify({ default_gates: [{ name: "unit", cmd: ["npm", "test"] }], unknown_key: true }),
       "utf8",
     );
-    assert.throws(() => loadRepoConfig(dir), /Invalid \.wf\/gates\.json schema/);
+    assert.throws(() => loadRepoConfig(dir), /Invalid \.jigu\/gates\.json schema/);
 
     writeFileSync(
-      join(dir, ".wf", "gates.json"),
+      join(dir, ".jigu", "gates.json"),
       JSON.stringify({ default_gates: [{ name: "unit", cmd: [] }] }),
       "utf8",
     );
-    assert.throws(() => loadRepoConfig(dir), /Invalid \.wf\/gates\.json schema/);
+    assert.throws(() => loadRepoConfig(dir), /Invalid \.jigu\/gates\.json schema/);
   } finally {
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
@@ -112,7 +112,7 @@ test("U-1: duplicate gate names are rejected by the schema and by resolveGates",
   }
 });
 
-test("U-2: a base without .wf/gates.json allows introducing one", () => {
+test("U-2: a base without .jigu/gates.json allows introducing one", () => {
   const r = tempRepo();
   try {
     writeFileSync(join(r.dir, "a.txt"), "a\n", "utf8");
@@ -152,14 +152,14 @@ test("U-3: detectGatesConfigWeakening catches every weakening vector", () => {
   );
   assert.deepEqual(detectGatesConfigWeakening(base, wt({ ...BASE_CFG, protected_acceptance_tests: [] })), [
     "protected_pattern_removed:tests/acceptance/**",
-    "protected_pattern_removed:.wf/gates.json",
+    "protected_pattern_removed:.jigu/gates.json",
   ]);
   assert.deepEqual(detectGatesConfigWeakening({ status: "invalid", reason: "bad" }, wt(BASE_CFG)), [
     "base_config_invalid:bad",
   ]);
 });
 
-test("U-4: purely additive .wf/gates.json changes are not weakenings", () => {
+test("U-4: purely additive .jigu/gates.json changes are not weakenings", () => {
   const added: RepoGatesConfig = {
     default_gates: [
       { name: "unit", cmd: ["npm", "test"], envBlockedExitCodes: [75, 75] },
@@ -169,7 +169,7 @@ test("U-4: purely additive .wf/gates.json changes are not weakenings", () => {
       { name: "ui", patterns: ["web/**", "ui/**", "app/**"], cmd: ["npm", "run", "ui"] },
       { name: "db", patterns: ["db/**"], cmd: ["npm", "run", "db"] },
     ],
-    protected_acceptance_tests: [".wf/gates.json", "tests/acceptance/**", "tests/golden/**"],
+    protected_acceptance_tests: [".jigu/gates.json", "tests/acceptance/**", "tests/golden/**"],
   };
   assert.deepEqual(detectGatesConfigWeakening({ status: "ok", config: BASE_CFG }, { config: added, exists: true }), []);
 });
@@ -193,25 +193,25 @@ test("U-5: an unreadable base config fails closed", () => {
       input: JSON.stringify(BASE_CFG),
       encoding: "utf8",
     }).stdout.trim();
-    r.git(["update-index", "--add", "--cacheinfo", `120000,${blob},.wf/gates.json`]);
+    r.git(["update-index", "--add", "--cacheinfo", `120000,${blob},.jigu/gates.json`]);
     r.git(["commit", "-q", "-m", "symlink"]);
     assert.deepEqual(loadBaseRepoConfig(r.dir, r.git(["rev-parse", "HEAD"])), {
       status: "invalid",
-      reason: "base .wf/gates.json is not a regular file (mode 120000)",
+      reason: "base .jigu/gates.json is not a regular file (mode 120000)",
     });
   } finally {
     r.cleanup();
   }
 });
 
-test("U-6: a symlinked worktree .wf/gates.json is refused", (t) => {
+test("U-6: a symlinked worktree .jigu/gates.json is refused", (t) => {
   const r = tempRepo();
   try {
     const outside = join(r.dir, "..", `outside-${Date.now()}.json`);
     writeFileSync(outside, JSON.stringify(BASE_CFG), "utf8");
-    mkdirSync(join(r.dir, ".wf"), { recursive: true });
+    mkdirSync(join(r.dir, ".jigu"), { recursive: true });
     try {
-      symlinkSync(outside, join(r.dir, ".wf", "gates.json"), "file");
+      symlinkSync(outside, join(r.dir, ".jigu", "gates.json"), "file");
     } catch {
       rmSync(outside, { force: true });
       t.skip("cannot create symlinks here");
@@ -224,13 +224,13 @@ test("U-6: a symlinked worktree .wf/gates.json is refused", (t) => {
   }
 });
 
-test("U-6b: a symlinked or junctioned .wf directory is refused", (t) => {
+test("U-6b: a symlinked or junctioned .jigu directory is refused", (t) => {
   const r = tempRepo();
-  const outside = mkdtempSync(join(tmpdir(), "wf-outside-"));
+  const outside = mkdtempSync(join(tmpdir(), "jigu-outside-"));
   try {
     writeFileSync(join(outside, "gates.json"), JSON.stringify(BASE_CFG), "utf8");
     try {
-      symlinkSync(outside, join(r.dir, ".wf"), "junction");
+      symlinkSync(outside, join(r.dir, ".jigu"), "junction");
     } catch {
       t.skip("cannot create directory links here");
       return;

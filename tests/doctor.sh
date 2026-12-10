@@ -93,6 +93,8 @@ check ".ssh が実ディレクトリ" '[ -d ~/.ssh ] && [ ! -L ~/.ssh ]'
 check ".ssh の権限が 700" '[ -n "$(find ~/.ssh -maxdepth 0 -perm 700)" ]'
 check ".gnupg の権限が 700" '[ -n "$(find ~/.gnupg -maxdepth 0 -perm 700)" ]'
 check "コミット署名が有効" '[ "$(git config --global --includes commit.gpgsign)" = true ]'
+check "グローバルGitフックが設定されている" '[ "$(git config --global --includes core.hooksPath)" = "~/.config/git/hooks" ] && [ -x ~/.config/git/hooks/pre-push ]'
+check "jiguが~/.local/bin/jiguに解決される" '[ "$(command -v jigu)" = "$HOME/.local/bin/jigu" ] && [ -f "$HOME/.local/bin/jigu.mjs" ]'
 if [ "$host" = mac ]; then
   # JetBrains IDE が書いたものも含め、gpg-agent.conf が指す pinentry が実行できる
   check "pinentry が実行できる" 'pinentry="$(sed -n "s/^pinentry-program //p" ~/.gnupg/gpg-agent.conf | tail -1)" && [ -x "$pinentry" ]'
@@ -118,9 +120,10 @@ check "署名回避のフックが拒否する" "printf '%s' '$deny_input' | '$h
 check "署名回避のフックが通常のコマンドを通す" "[ -z \"\$(printf '%s' '$allow_input' | '$hook')\" ]"
 check "署名回避のフックがAntigravity形式で拒否する" "printf '%s' '$agy_deny_input' | '$hook' | jq -e '.decision == \"deny\"'"
 check "署名回避のフックがAntigravity形式で通常のコマンドを通す" "printf '%s' '$agy_allow_input' | '$hook' | jq -e '. == {\"decision\":\"allow\"}'"
-check "Claude の設定にフックがある" 'jq -e ".hooks.PreToolUse[0].hooks[0].command | test(\"block-signing-bypass\")" ~/.claude/settings.json'
-check "Antigravity の設定にフックがある" 'jq -e "(.\"block-signing-bypass\".PreToolUse[0].hooks[0].command | test(\"block-signing-bypass\")) and (.\"ja-style\".PostToolUse[0].hooks[0].command | test(\"ja-style\")) and (.\"ja-style\".PreInvocation[0].command | test(\"ja-style\"))" ~/.gemini/config/hooks.json'
-check "Codex の設定にフックがある" 'jq -e "(.hooks.SessionStart[0].hooks[0].command | test(\"usage-log\")) and (.hooks.PreToolUse[0].hooks[0].command | test(\"block-signing-bypass\")) and (.hooks.PostToolUse[0].hooks[0].command | test(\"ja-style\"))" ~/.codex/hooks.json'
+check "Claudeの設定にフックがある" 'jq -e "(.hooks.PreToolUse[0].hooks[0].command | test(\"block-signing-bypass\")) and (.hooks.PreToolUse[1].hooks[0].command | test(\"jigu-guard\")) and (.hooks.SessionStart[1].hooks[0].command | test(\"jigu-guard\"))" ~/.claude/settings.json'
+check "Antigravityの設定にフックがある" 'jq -e "(.\"block-signing-bypass\".PreToolUse[0].hooks[0].command | test(\"block-signing-bypass\")) and (.\"jigu-guard\".PreToolUse[0].hooks[0].command | test(\"jigu-guard\")) and (.\"jigu-guard\".PreInvocation[0].command | test(\"jigu-guard\")) and (.\"ja-style\".PostToolUse[0].hooks[0].command | test(\"ja-style\")) and (.\"ja-style\".PreInvocation[0].command | test(\"ja-style\"))" ~/.gemini/config/hooks.json'
+check "Codexの設定にフックがある" 'jq -e "(.hooks.SessionStart[0].hooks[0].command | test(\"usage-log\")) and (.hooks.SessionStart[1].hooks[0].command | test(\"jigu-guard\")) and (.hooks.PreToolUse[0].hooks[0].command | test(\"block-signing-bypass\")) and (.hooks.PreToolUse[1].hooks[0].command | test(\"jigu-guard\")) and (.hooks.PostToolUse[0].hooks[0].command | test(\"ja-style\"))" ~/.codex/hooks.json'
+check "jigu-guardフックが通常コマンドを通す" "[ -z \"\$(printf '%s' '$allow_input' | '$HOME/.agents/hooks/jigu-guard')\" ] && printf '%s' '$agy_allow_input' | '$HOME/.agents/hooks/jigu-guard' | jq -e '. == {\"decision\":\"allow\"}'"
 ja_input='{"tool_input":{"file_path":"/dev/null"},"tool_response":{"structuredPatch":[]}}'
 check "日本語の表記のフックが動く" "printf '%s' '$ja_input' | '$HOME/.agents/hooks/ja-style'"
 check "Claude の設定に日本語の表記のフックがある" 'jq -e ".hooks.PostToolUse[0].hooks[0].command | test(\"ja-style\")" ~/.claude/settings.json'

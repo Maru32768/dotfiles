@@ -1,8 +1,9 @@
 import { resolve } from "node:path";
-import { getRun, latestRunForRepo, openDb } from "../db.ts";
+import { getRun, latestRunForRepo, openDb, parseSavedCmds } from "../db.ts";
 import { computeInputFingerprint, fileHashOrNone, lockfilesHash } from "../fingerprint.ts";
-import { git, repoTop, resolveCommitSha, sameRepository, worktreeTreeHash } from "../git.ts";
-import { resolveGates } from "../gates.ts";
+import { loadRepoConfig, resolveGates } from "../gates.ts";
+import { currentBranch, repoTop, resolveCommitSha, sameRepository, worktreeTreeHash } from "../git.ts";
+import { computeNextCommand, reconcileLandedRuns } from "../reconcile.ts";
 import { isAcceptanceApproved, requiredApprovalScopes } from "../state-machine.ts";
 import type { GateOutcome } from "../types.ts";
 
@@ -16,15 +17,20 @@ export interface CheckOptions {
 
 export function cmdCheck(cwd: string, opts: CheckOptions): number {
   const top = repoTop(cwd);
-  const branch = git(top, ["rev-parse", "--abbrev-ref", "HEAD"]).stdout || "detached";
+  const branch = currentBranch(top);
   const db = openDb();
   try {
+    reconcileLandedRuns(db, top);
     const run = opts.runId ? getRun(db, opts.runId) : latestRunForRepo(db, top, branch);
     if (!run) {
-      console.error("No wf run found for this branch.");
+      if (opts.asJson) {
+        console.log(JSON.stringify({ ok: false, reason: "no_run", next: "jigu gate" }, null, 2));
+      } else {
+        console.error("No jigu run found for this branch.");
+      }
       return 1;
     }
-    if (opts.runId && !sameRepository(run.repo_root, top)) {
+    if (opts.runId && !sameRepository(run.repo_root, top, run.git_common_dir)) {
       throw new Error(`Run ${run.run_id} belongs to ${run.repo_root}, not to this repository (${top}).`);
     }
     if (opts.base && resolveCommitSha(top, opts.base) !== run.base_sha) {
@@ -33,10 +39,11 @@ export function cmdCheck(cwd: string, opts: CheckOptions): number {
     const baseSha = run.base_sha;
     const specPath = opts.spec ? resolve(cwd, opts.spec) : run.spec_path;
     const specHash = fileHashOrNone(specPath);
+    const effectiveCmds = opts.cmds ?? parseSavedCmds(run.cli_cmds_json);
     const { gates, gateDefHash, gatesConfigHash, touchedAcceptance, gateConfigWeakenings } = resolveGates(
       top,
       baseSha,
-      opts.cmds ?? [],
+      effectiveCmds,
     );
     const nowTree = worktreeTreeHash(top);
     const lockHash = lockfilesHash(top);
@@ -70,6 +77,12 @@ export function cmdCheck(cwd: string, opts: CheckOptions): number {
       acceptanceApproved &&
       rows.length > 0 &&
       rows.every((r) => r.state === "PASS" || r.state === "FLAKY_WARNING");
+    const hasConfig = loadRepoConfig(top).exists;
+    const next = ok
+      ? "git push"
+      : !acceptanceApproved
+        ? "jigu gate --approve-acceptance-change"
+        : computeNextCommand({ hasConfig, run, checkOk: false });
     const out = {
       run_id: run.run_id,
       ok,
@@ -78,6 +91,7 @@ export function cmdCheck(cwd: string, opts: CheckOptions): number {
       unapproved_acceptance_tests: acceptanceApproved ? [] : touchedAcceptance,
       unapproved_gate_config_weakenings: acceptanceApproved ? [] : gateConfigWeakenings,
       gates: rows,
+      next,
     };
 
     if (opts.asJson) {

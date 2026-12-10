@@ -17,7 +17,28 @@ export function cmdReport(sinceDays: number): number {
         "SELECT run_id, payload_json, created_at FROM events WHERE event_type = 'FRICTION' AND created_at >= ? ORDER BY id DESC LIMIT 50",
       )
       .all(cutoff);
-    const out = { since_days: sinceDays, runs_by_status: runsByStatus, gate_stats: gateStats, frictions };
+    const guardStats = db
+      .prepare(
+        "SELECT decision, COUNT(*) AS cnt FROM guard_events WHERE created_at >= ? GROUP BY decision ORDER BY decision",
+      )
+      .all(cutoff) as Array<{ decision: string; cnt: number }>;
+
+    const countOf = (d: string) => guardStats.find((g) => g.decision === d)?.cnt ?? 0;
+    const allowed = countOf("ALLOW");
+    const ungated = countOf("UNGATED_PUSH");
+    const warned = countOf("WARN");
+    const skipped = countOf("SKIPPED");
+    const totalPushes = allowed + ungated + warned + skipped;
+    const gatedPushRate = totalPushes > 0 ? Math.round((allowed / totalPushes) * 1000) / 1000 : null;
+
+    const out = {
+      since_days: sinceDays,
+      runs_by_status: runsByStatus,
+      gate_stats: gateStats,
+      guard_stats: guardStats,
+      gated_push_rate: gatedPushRate,
+      frictions,
+    };
     console.log(JSON.stringify(out, null, 2));
     return 0;
   } finally {

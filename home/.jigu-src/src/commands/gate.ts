@@ -2,8 +2,17 @@ import { writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { artifactsDir, getRun, inTx, latestRunForRepo, nowIso, openDb, recordEvent } from "../db.ts";
 import { computeInputFingerprint, fileHashOrNone, lockfilesHash } from "../fingerprint.ts";
-import { git, repoTop, resolveCommitSha, sameRepository, worktreeTreeHash } from "../git.ts";
-import { classifyFailure, resolveGates, runShellOrExec } from "../gates.ts";
+import { classifyFailure, loadRepoConfig, resolveGates, runShellOrExec } from "../gates.ts";
+import {
+  commonDir,
+  currentBranch,
+  headSha,
+  repoTop,
+  resolveCommitSha,
+  sameRepository,
+  worktreeTreeHash,
+} from "../git.ts";
+import { computeNextCommand, reconcileLandedRuns } from "../reconcile.ts";
 import {
   countConsecutiveEnvBlocked,
   isPidAlive,
@@ -24,20 +33,22 @@ function isTerminal(status: RunStatus): boolean {
 
 export function cmdGate(cwd: string, opts: GateOptions): number {
   const top = repoTop(cwd);
-  const branch = git(top, ["rev-parse", "--abbrev-ref", "HEAD"]).stdout || "detached";
-  const head = git(top, ["rev-parse", "HEAD"]).stdout;
+  const branch = currentBranch(top);
+  const head = headSha(top);
+  const cd = commonDir(top);
   const db = openDb();
 
   try {
+    reconcileLandedRuns(db, top);
     let run: RunRow | undefined;
     if (opts.runId) {
       run = getRun(db, opts.runId);
       if (!run) throw new Error(`Unknown run_id: ${opts.runId}`);
-      if (!sameRepository(run.repo_root, top)) {
+      if (!sameRepository(run.repo_root, top, run.git_common_dir)) {
         throw new Error(`Run ${run.run_id} belongs to ${run.repo_root}, not to this repository (${top}).`);
       }
       if (isTerminal(run.status)) {
-        throw new Error(`Run ${run.run_id} is already ${run.status}; start a new run with wf init.`);
+        throw new Error(`Run ${run.run_id} is already ${run.status}; start a new run with jigu init.`);
       }
     } else {
       run = latestRunForRepo(db, top, branch);
@@ -62,13 +73,13 @@ export function cmdGate(cwd: string, opts: GateOptions): number {
       const fresh = getRun(db, runId);
       if (!fresh) throw new Error(`Run disappeared: ${runId}`);
       if (isTerminal(fresh.status)) {
-        throw new Error(`Run ${fresh.run_id} is already ${fresh.status}; start a new run with wf init.`);
+        throw new Error(`Run ${fresh.run_id} is already ${fresh.status}; start a new run with jigu init.`);
       }
       if (fresh.retry_count >= fresh.max_retries) return { fresh, exhausted: true };
       if (fresh.owner_pid > 0 && fresh.owner_pid !== process.pid) {
         if (isPidAlive(fresh.owner_pid)) {
           throw new Error(
-            `Another wf gate process (pid=${fresh.owner_pid}) is already running for run ${fresh.run_id}.`,
+            `Another jigu gate process (pid=${fresh.owner_pid}) is already running for run ${fresh.run_id}.`,
           );
         }
         recordEvent(db, fresh.run_id, "RECOVERED_STALE_OWNER", {
@@ -76,11 +87,9 @@ export function cmdGate(cwd: string, opts: GateOptions): number {
           new_pid: process.pid,
         });
       }
-      db.prepare("UPDATE runs SET owner_pid = ?, updated_at = ? WHERE run_id = ?").run(
-        process.pid,
-        nowIso(),
-        fresh.run_id,
-      );
+      db.prepare(
+        "UPDATE runs SET owner_pid = ?, git_common_dir = COALESCE(git_common_dir, ?), updated_at = ? WHERE run_id = ?",
+      ).run(process.pid, cd, nowIso(), fresh.run_id);
       lockClaimed = true;
       return { fresh, exhausted: false };
     });
@@ -95,6 +104,7 @@ export function cmdGate(cwd: string, opts: GateOptions): number {
           reason: "retry_limit_reached",
           retry_count: activeRun.retry_count,
           max_retries: activeRun.max_retries,
+          next: `jigu state ${activeRun.run_id} RUNNING --reason "<reason>"`,
         };
         console.log(
           opts.asJson
@@ -106,20 +116,22 @@ export function cmdGate(cwd: string, opts: GateOptions): number {
 
       if (opts.base && resolveCommitSha(top, opts.base) !== activeRun.base_sha) {
         throw new Error(
-          `Cannot override --base on existing run ${activeRun.run_id} (fixed base_sha=${activeRun.base_sha}). Start a new run with wf init if base changed.`,
+          `Cannot override --base on existing run ${activeRun.run_id} (fixed base_sha=${activeRun.base_sha}). Start a new run with jigu init if base changed.`,
         );
       }
       const baseSha = activeRun.base_sha;
       const specPath = opts.spec ? resolve(cwd, opts.spec) : activeRun.spec_path;
       const specHash = fileHashOrNone(specPath);
       const initialTree = worktreeTreeHash(top);
+      const effectiveCmds = opts.cmds ?? [];
+      const cliCmdsJson = effectiveCmds.length > 0 ? JSON.stringify(effectiveCmds) : null;
       const { gates, gateDefHash, gatesConfigHash, touchedAcceptance, gateConfigWeakenings } = resolveGates(
         top,
         baseSha,
-        opts.cmds ?? [],
+        effectiveCmds,
       );
       if (worktreeTreeHash(top) !== initialTree) {
-        throw new Error("The worktree changed while the gates were being resolved; re-run wf gate on a quiet tree.");
+        throw new Error("The worktree changed while the gates were being resolved; re-run jigu gate on a quiet tree.");
       }
       const scopes = requiredApprovalScopes(touchedAcceptance, gateConfigWeakenings);
       if (scopes.length > 0 && !approved) {
@@ -149,6 +161,7 @@ export function cmdGate(cwd: string, opts: GateOptions): number {
           reason,
           files: touchedAcceptance,
           weakenings: gateConfigWeakenings,
+          next: "jigu gate --approve-acceptance-change",
         };
         console.log(
           opts.asJson
@@ -171,7 +184,7 @@ export function cmdGate(cwd: string, opts: GateOptions): number {
       }
 
       if (gates.length === 0) {
-        throw new Error("No gates defined. Add .wf/gates.json or pass --cmd name=command.");
+        throw new Error("No gates defined. Add .jigu/gates.json (or run jigu setup) or pass --cmd name=command.");
       }
 
       const lockHash = lockfilesHash(top);
@@ -312,8 +325,8 @@ export function cmdGate(cwd: string, opts: GateOptions): number {
           );
         }
         db.prepare(
-          `UPDATE runs SET status = ?, spec_path = ?, spec_hash = ?, gate_def_hash = ?, retry_count = ?, owner_pid = 0, updated_at = ? WHERE run_id = ?`,
-        ).run(nextStatus, specPath, specHash, gateDefHash, nextRetry, nowIso(), activeRun.run_id);
+          `UPDATE runs SET status = ?, spec_path = ?, spec_hash = ?, gate_def_hash = ?, cli_cmds_json = ?, retry_count = ?, owner_pid = 0, updated_at = ? WHERE run_id = ?`,
+        ).run(nextStatus, specPath, specHash, gateDefHash, cliCmdsJson, nextRetry, nowIso(), activeRun.run_id);
         if (nextRetry >= activeRun.max_retries && anyTestFailed) {
           recordEvent(db, activeRun.run_id, "FRICTION", {
             kind: "RETRY_LIMIT_REACHED",
@@ -330,6 +343,12 @@ export function cmdGate(cwd: string, opts: GateOptions): number {
         });
       });
 
+      const hasConfig = loadRepoConfig(top).exists;
+      const next = computeNextCommand({
+        hasConfig,
+        run: { run_id: activeRun.run_id, status: nextStatus },
+        checkOk: nextStatus === "GATED",
+      });
       const summary = {
         run_id: activeRun.run_id,
         auto_initialized: autoInitialized,
@@ -338,8 +357,10 @@ export function cmdGate(cwd: string, opts: GateOptions): number {
         max_retries: activeRun.max_retries,
         spec_hash: specHash,
         gate_def_hash: gateDefHash,
+        verified_tree: nextStatus === "GATED" ? initialTree : null,
         results,
         friction_hint: frictionHint,
+        next,
       };
 
       if (opts.asJson) {

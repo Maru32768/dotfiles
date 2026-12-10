@@ -1,14 +1,14 @@
 # エージェントの開発の流れ
 
-`home/dot_agents/skills/`の`ship-task`、`impl-discipline`、`review-loop`、`split-pr-stack`と、決定論ハーネス`wf`(`home/.wf-src/`)が作る開発の流れ、および2026-11･2026-12の見直しで測って決めたことを書く。モデル、Claude Code、GitHubは変わり続けるので、｢測り直す｣に書いた条件が起きたら、同じ手順で測り直す。
+`home/dot_agents/skills/`の`ship-task`、`impl-discipline`、`review-loop`、`split-pr-stack`と、決定論ハーネス`jigu`(`home/.jigu-src/`)が作る開発の流れ、および2026-11･2026-12の見直しで測って決めたことを書く。モデル、Claude Code、GitHubは変わり続けるので、｢測り直す｣に書いた条件が起きたら、同じ手順で測り直す。
 
 ## 今の形(v3: Track A + Track B)
 
 - **ship-task(Track Aの薄いエントリーポイント)。** 完了条件を正常系･失敗入力･境界入力･守る制約を含めた検査可能な形へ言い直し、着手時の**直交6属性**(仕様不確実性･設計不確実性･技術不確実性･変更リスク･規模と依存関係･可逆性)から必要な上流Skill(`grilling`、`sharpen`、`architect`、`domain-modeling`、`arena`、`blast-radius`、`research`、`prototype`、`references/upstream-critique.md`)と性質別の検証手法を足し算で選ぶ。T3 Code環境では`references/t3-orchestration.md`に従い`orchestrator_capabilities`で有効なプロバイダを判定し、個人環境(Antigravity有効)はNeon親+Opus実装委譲(`isolation: "shared"`)+並列`delegate_task`レビュー、業務環境(Antigravity無効)はClaude親+利用可能プロバイダのみで自動切替する。既定の上流対話は単一モデル+`grilling`とし、不確実性が高い･不可逆な変更のみ`sharpen`と独立2モデル(Fable･Codex Astra)の1巡4分類批判を足す。境界は実装の前に決め、2つ以上に分けるならスライス表の承認を取る。長い上流対話の後は`/clear`+`handoff`で履歴を分離して下流へ渡す。
 - **impl-discipline + ponytailスコープ限定。** 実装フェーズは単一エージェント逐次で進め、契約を共有する並列書き込みはしない。既存コードの前提が崩れたら独断で仕様や承認済み受け入れテストを書き換えず、Track Aへ逆戻りして再承認を取る。`ponytail`は実装サブエージェント(`PONYTAIL_SUBAGENT_MATCHER=^(implement|impl|coder|worker)`)のみに限定し、設計議論やレビュー工程には掛けない。
-- **wf(Track Bの決定論ゲート･状態管理CLI)。** `home/.wf-src/`(TypeScript/Node 26･`node:sqlite`単一WAL DB･`zod`/`picomatch`･`tsc`+`oxlint`+`prettier`、`chezmoi apply`時に`~/.local/bin/wf.mjs`へ単一バンドル、詳しい使い方は`docs/wf.md`)が、`init`/`gate`/`check`/`status`/`state`/`report`で実行状態･ツリー指紋(HEAD+作業ツリー+未追跡+仕様ハッシュ)･成果物ディレクトリ(worktree外)を一元管理する。リポジトリごとの`.wf/gates.json`で既定ゲートと変更パス連動の加算ゲート(`path_addons`)、および変更時に人間承認(`--approve-acceptance-change`)を必須にする承認済み受け入れテスト(`protected_acceptance_tests`)を定義する。環境障害(`ENV_BLOCKED`)はリトライ上限を消費せず`BLOCKED`へ隔離し、テスト失敗(`TEST_FAILED`)の上限超過時のみ`WAITING_HUMAN`で停止して摩擦イベントを記録する。
-- **読取専用レビューと移行期間中のreview-loop。** 実装後のレビューは白紙コンテキストの読取専用1回を基本とし、再現･静的根拠のある`Must`/`Should`のみを直す(`Could`修正による二次退行を避ける)。通常リスクでは修正後の自動LLM再レビューを行わず、`wf gate`の決定論的検証で締める(修正後の再レビューは高リスク案件のみ)。`wf`が未配備のリポジトリや移行期間中は既存の`review-loop`または`code-review`を併用する。
-- **実機検証(`verify`スキル)と2層フィードバックループ。** OS･UI･PDFなどモックと実機が乖離する領域は、リポジトリローカルの`verify`スキルで実物を動かして検証する。正常一発通過タスクでは振り返りエージェントを自動起動せず、リトライ上限到達･`BLOCKED`･仕様逆戻り･実機`verify`のみ捕捉欠陥･人間差し戻しの5条件いずれかが起きた場合のみ`reflect`/`correct`候補を1行添え、月次で`wf report`を集計して見直す。
+- **jigu(Track Bの決定論ゲート･状態管理CLI)。** `home/.jigu-src/`(TypeScript/Node 26･`node:sqlite`単一WAL DB･`zod`/`picomatch`･`tsc`+`oxlint`+`prettier`、`chezmoi apply`時に`~/.local/bin/jigu.mjs`へ単一バンドル、詳しい使い方は`docs/jigu.md`)が、`init`/`gate`/`check`/`guard`/`status`/`state`/`skip`/`setup`/`doctor`/`report`で実行状態･ツリー指紋(HEAD+作業ツリー+未追跡+仕様ハッシュ)･成果物ディレクトリ(worktree外)を一元管理する。リポジトリごとの`.jigu/gates.json`で既定ゲートと変更パス連動の加算ゲート(`path_addons`)、および変更時に人間承認(`--approve-acceptance-change`)を必須にする承認済み受け入れテスト(`protected_acceptance_tests`)を定義する。環境障害(`ENV_BLOCKED`)はリトライ上限を消費せず`BLOCKED`へ隔離し、テスト失敗(`TEST_FAILED`)の上限超過時のみ`WAITING_HUMAN`で停止して摩擦イベントを記録する。さらに、Gitの`pre-push`フックと3ハーネス(Claude Code･Codex･Antigravity)の`jigu-guard`フックで、セッション開始時の状態注入と着地前関所を自動で効かせる。
+- **読取専用レビュー。** 実装後のレビューは白紙コンテキストの読取専用1回を基本とし、再現･静的根拠のある`Must`/`Should`のみを直す(`Could`修正による二次退行を避ける)。通常リスクでは修正後の自動LLM再レビューを行わず、`jigu gate`の決定論的検証で締める(修正後の再レビューは高リスク案件のみ)。
+- **実機検証(`verify`スキル)と2層フィードバックループ。** OS･UI･PDFなどモックと実機が乖離する領域は、リポジトリローカルの`verify`スキルで実物を動かして検証する。正常一発通過タスクでは振り返りエージェントを自動起動せず、リトライ上限到達･`BLOCKED`･仕様逆戻り･実機`verify`のみ捕捉欠陥･人間差し戻しの5条件いずれかが起きた場合のみ`reflect`/`correct`候補を1行添え、月次で`jigu report`を集計して見直す。
 - **split-pr-stack。** 既にある大きいブランチを後から層に分けるときだけ使う。業務のリポジトリのチームの決まり(ベースPR、子issue、Sprint、QA)に合わせるため、ベースPRに子PRを集める形は変えていない。
 
 ## 見直しで分かったこと(2026-12)
@@ -17,13 +17,13 @@
 
 | 分かったこと | 決めたこと |
 |---|---|
-| 過去99台帳でタグ書式崩れ38.3%(現行世代P2:57.5%、P3:23.5%)、`R4+`ルール違反暴走が12件(P2+P3で4件)。隔離実験1(18回)でも自然言語手順書のみ(`A1`)はプロトコル遵守率**0/6(0%)**、外部ハーネス(`A3`)は**6/6(100%)**だった | 状態記録･指紋検証･終了判定をプロンプト依存のMarkdown台帳から決定論CLI(`wf`、`node:sqlite`単一DB)へ移管する。E1障害注入テスト5/5(陳腐化･`ENV_BLOCKED`分離･リトライ上限･クラッシュ復旧･`path_addons`と承認済み受け入れテスト保護)をCIに組み込む |
+| 過去99台帳でタグ書式崩れ38.3%(現行世代P2:57.5%、P3:23.5%)、`R4+`ルール違反暴走が12件(P2+P3で4件)。隔離実験1(18回)でも自然言語手順書のみ(`A1`)はプロトコル遵守率**0/6(0%)**、外部ハーネス(`A3`)は**6/6(100%)**だった | 状態記録･指紋検証･終了判定をプロンプト依存のMarkdown台帳から決定論CLI(`jigu`、`node:sqlite`単一DB)へ移管する。E1障害注入テスト5/5(陳腐化･`ENV_BLOCKED`分離･リトライ上限･クラッシュ復旧･`path_addons`と承認済み受け入れテスト保護)をCIに組み込む |
 | 親オーケストレーター本体が相対コストの**40.8%**、R2+R3+followupが**20.7%**(過半が直前修正の二次退行処理)を占めていた。実験2b(42回)でもR1+R2(`C2`)はR1単発(`C1`)から検出+0件でコスト+48%･時間+80%。白紙単発(OpusまたはCodex Astra)が最高3/4合格を約半額で達成し、`agy (Carbon high)`は1件あたり595〜632秒(約10分)かかった | 多段ループを既定から外し、白紙コンテキストの読取専用1回を基本とする。長い上流対話の後は`/clear`+`handoff`で親コンテキストを分離し、Antigravityは同期必須ゲートに置かない |
-| 事後検死で`Could/start`を5件以上直したrunは二次退行が+52%(平均3.19件対2.10件)。Step 5の2x2要因実験E2(20回、独立バグ修正3件+クリーン対照2件)では、`Could`禁止x修正後ローカルLLM再レビューなし(`E2_00`)が**バグ修正2/3合格･クリーン誤検知0/2･退行0件･平均61.7秒**で全4群中最良。`Could`許可群はクリーン対照で誤検知(1/2)と既存テスト破壊(`E2_11`)を起こし、再レビューあり群(`E2_01`)は合格していた修正(`e2_pick`)を16行→55行へ膨らませてオラクル破壊した | `Could`修正を既定禁止にし、通常リスクでは修正後の自動LLM再レビューを行わず`wf gate`で締める(修正後再レビューは高リスクのみ) |
+| 事後検死で`Could/start`を5件以上直したrunは二次退行が+52%(平均3.19件対2.10件)。Step 5の2x2要因実験E2(20回、独立バグ修正3件+クリーン対照2件)では、`Could`禁止x修正後ローカルLLM再レビューなし(`E2_00`)が**バグ修正2/3合格･クリーン誤検知0/2･退行0件･平均61.7秒**で全4群中最良。`Could`許可群はクリーン対照で誤検知(1/2)と既存テスト破壊(`E2_11`)を起こし、再レビューあり群(`E2_01`)は合格していた修正(`e2_pick`)を16行→55行へ膨らませてオラクル破壊した | `Could`修正を既定禁止にし、通常リスクでは修正後の自動LLM再レビューを行わず`jigu gate`で締める(修正後再レビューは高リスクのみ) |
 | 実験3(同一総ターン予算12、8回)で、契約共有ファイルの並列書き込み(`D2`)は単一逐次(`D1`)に対して合格率低下(50%対75%)･既存テスト破壊(50%対100%)･マージ衝突100%･コスト2.24倍･時間2.68倍と完敗した | 実装は単一エージェント逐次を原則にし、並列化は読取専用レビューと完全非共有スライスに限定する |
 | Step 5の上流実験U1〜U4(固定回答表に対する曖昧仕様3件x4群=12回、ブラインド採点)で、隠れ要件(計18項目)の網羅率は`U1`(直接ドラフト)**7/18(38.9%、$0.11)**→`U2`(単一+`grilling`2巡)**15/18(83.3%、$0.23)**へ大きく伸びた。独立2モデル批判を加えた`U3`(14/18、$0.67)と`sharpen`併用の`U4`(15/18、$0.79)は網羅率自体は`U2`と同等だが、根拠のない仮定数を10件→8件へ減らし、`u_queue`のオラクル品質を4/5→5/5へ上げた(`U3`単独は不要抽象化が6→8へ微増、`U4`の`sharpen`先行で6に抑えた) | 上流の既定は単一モデル+`grilling`(`U2`)とし、`sharpen`+Fable･Codex Astra 1巡4分類批判(`U4`)は設計不確実性･不可逆性が高い案件に限定する |
-| `nrslib/takt` v0.79.0の一次コード監査で、1,450TSファイル+1,000組込ファイル規模、Gemini/Antigravityネイティブ非対応、Claude通常レビューでの`Bash`残存、Windowsでの`MAX_PATH`/POSIX前提制約を確認した | `takt`本体は導入せず、決定論ゲート優先･強隔離読取専用レビュー･実装者と判定役の分離という設計原則のみを`wf`へ取り込む |
-| `lattice`の流出欠陥(最大化→全画面黒帯、CJK CMap未同梱による白紙描画、実論文幾何崩れ)は、モックE2Eと実OS/実PDF環境のギャップに集中していた | 実機検証が必要なリポジトリでは`verify`スキルと`.wf/gates.json`の`path_addons`で実物検証をゲート化する(`lattice`で先行配備済み) |
+| `nrslib/takt` v0.79.0の一次コード監査で、1,450TSファイル+1,000組込ファイル規模、Gemini/Antigravityネイティブ非対応、Claude通常レビューでの`Bash`残存、Windowsでの`MAX_PATH`/POSIX前提制約を確認した | `takt`本体は導入せず、決定論ゲート優先･強隔離読取専用レビュー･実装者と判定役の分離という設計原則のみを`jigu`へ取り込む |
+| `lattice`の流出欠陥(最大化→全画面黒帯、CJK CMap未同梱による白紙描画、実論文幾何崩れ)は、モックE2Eと実OS/実PDF環境のギャップに集中していた | 実機検証が必要なリポジトリでは`verify`スキルと`.jigu/gates.json`の`path_addons`で実物検証をゲート化する(`lattice`で先行配備済み) |
 
 ### 見直しで分かったこと(2026-11)
 
@@ -146,5 +146,5 @@ awk -v sec=対応済み '/^```/{f=!f} !f && /^# /{s=(index($0, "# " sec) == 1)} 
 - GitHubのStacked PRへの登録(`gh stack link`)は試していない。`gh stack`の`push`と`submit`は、リモートにしか無い変更を上書きしうるので使わない
 - Codexのモデル(`gpt-6-astra`)とeffort(`high`)は、ほかの組み合わせと比べていない。Codexのトークン数は`usage-log`がCodexの記録から数えるが、Codexのモデルが単価の表に無いので費用には入らない
 - split-pr-stackは一度も使わないまま、複数のスライスに分けた仕事が10件進んだら、消す候補にする
-- 旧`review-loop`スキルと`scripts/evidence.sh`は、`wf`による実タスク運用と月次`wf report`で十分な実測が揃い、旧手順書の役割が完全に置き換わった段階で退役させる(退役時に`tests/ci/invariants.sh`の台帳見出し検査も合わせて外す)
-- `wf`のWave 2拡張(Claude Code `Stop`フックへの最小連携、読取専用レビュー起動サブコマンド)は、Core MVP(`init`/`gate`/`check`/`status`/`state`/`report`)の実タスク運用で必要性を確かめてから追加する
+- 旧`review-loop`スキルと`scripts/evidence.sh`は、`jigu`による実タスク運用と月次`jigu report`で十分な実測が揃い、旧手順書の役割が完全に置き換わった段階で退役させる(退役時に`tests/ci/invariants.sh`の台帳見出し検査も合わせて外す)
+- `jigu`のさらなる拡張(読取専用レビュー起動サブコマンド等)は、実タスク運用で必要性を確かめてから追加する

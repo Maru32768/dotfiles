@@ -6,7 +6,7 @@ export function cmdState(pos: string[], rawReason: string | undefined): number {
   const runId = pos[0];
   const rawNext = pos[1];
   if (!runId || !rawNext) {
-    throw new Error("Usage: wf state <run_id> <STATUS> [--reason <text>]");
+    throw new Error("Usage: jigu state <run_id> <STATUS> [--reason <text>]");
   }
   const parsedStatus = RunStatusSchema.safeParse(rawNext);
   if (!parsedStatus.success) {

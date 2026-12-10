@@ -1,0 +1,45 @@
+# Runs again when the source changes:
+# {{ include ".jigu-src/package.json" | sha256sum }}
+# {{ include ".jigu-src/package-lock.json" | sha256sum }}
+# {{ include ".jigu-src/tsconfig.json" | sha256sum }}
+# {{ include ".jigu-src/.oxlintrc.json" | sha256sum }}
+{{- range (glob (joinPath .chezmoi.sourceDir ".jigu-src/src/*.ts")) }}
+# {{ include . | sha256sum }}
+{{- end }}
+{{- range (glob (joinPath .chezmoi.sourceDir ".jigu-src/src/commands/*.ts")) }}
+# {{ include . | sha256sum }}
+{{- end }}
+{{- range (glob (joinPath .chezmoi.sourceDir ".jigu-src/test/*.ts")) }}
+# {{ include . | sha256sum }}
+{{- end }}
+# Replaces jigu.mjs only after typecheck, lint, and tests pass.
+$ErrorActionPreference = 'Stop'
+
+$dst = Join-Path $HOME '.local\bin\jigu.mjs'
+Set-Location {{ joinPath .chezmoi.sourceDir ".jigu-src" | quote }}
+
+& mise exec node@26 -- npm ci --no-audit --no-fund
+if ($LASTEXITCODE -ne 0) { throw "jigu npm ci failed: $LASTEXITCODE" }
+
+& mise exec node@26 -- npm run check
+if ($LASTEXITCODE -ne 0) { throw "jigu check failed: $LASTEXITCODE" }
+
+& mise exec node@26 -- npm run build
+if ($LASTEXITCODE -ne 0) { throw "jigu build failed: $LASTEXITCODE" }
+
+New-Item -ItemType Directory -Force -Path (Split-Path $dst) | Out-Null
+Copy-Item -Force 'dist\jigu.mjs' "$dst.tmp"
+
+foreach ($attempt in 1..5) {
+    try {
+        Move-Item -Force "$dst.tmp" $dst
+        break
+    } catch {
+        if ($attempt -eq 5) { throw }
+        Start-Sleep -Seconds 1
+    }
+}
+
+foreach ($legacy in @('wf.ts', 'wf.mjs', 'wf', 'wf.cmd')) {
+    Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $HOME (Join-Path '.local\bin' $legacy))
+}

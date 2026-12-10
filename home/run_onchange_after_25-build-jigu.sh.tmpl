@@ -1,0 +1,31 @@
+#!/bin/bash
+# ソースが変わったら再実行される:
+# {{ include ".jigu-src/package.json" | sha256sum }}
+# {{ include ".jigu-src/package-lock.json" | sha256sum }}
+# {{ include ".jigu-src/tsconfig.json" | sha256sum }}
+# {{ include ".jigu-src/.oxlintrc.json" | sha256sum }}
+{{- range (glob (joinPath .chezmoi.sourceDir ".jigu-src/src/*.ts")) }}
+# {{ include . | sha256sum }}
+{{- end }}
+{{- range (glob (joinPath .chezmoi.sourceDir ".jigu-src/src/commands/*.ts")) }}
+# {{ include . | sha256sum }}
+{{- end }}
+{{- range (glob (joinPath .chezmoi.sourceDir ".jigu-src/test/*.ts")) }}
+# {{ include . | sha256sum }}
+{{- end }}
+# 型検査･静的解析･テストが通ったときだけ、別名へ置いてから原子置換する。
+set -euo pipefail
+
+mise="$HOME/.local/bin/mise"
+dst="$HOME/.local/bin/jigu.mjs"
+
+cd {{ joinPath .chezmoi.sourceDir ".jigu-src" | quote }}
+"$mise" exec node@26 -- npm ci --no-audit --no-fund
+"$mise" exec node@26 -- npm run check
+"$mise" exec node@26 -- npm run build
+
+mkdir -p "$(dirname "$dst")"
+cp dist/jigu.mjs "$dst.tmp"
+chmod 755 "$dst.tmp"
+mv -f "$dst.tmp" "$dst"
+rm -f "$HOME/.local/bin/wf.ts" "$HOME/.local/bin/wf.mjs" "$HOME/.local/bin/wf" "$HOME/.local/bin/wf.cmd"

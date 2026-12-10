@@ -21,7 +21,7 @@ function parseRepoConfig(raw: string, where: string): RepoGatesConfig {
   const result = RepoGatesConfigSchema.safeParse(parsedJson);
   if (!result.success) {
     const details = result.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; ");
-    throw new Error(`Invalid .wf/gates.json schema: ${details}`);
+    throw new Error(`Invalid .jigu/gates.json schema: ${details}`);
   }
   return result.data;
 }
@@ -39,13 +39,13 @@ function lstatIfExists(path: string): Stats | null {
 
 export function loadRepoConfig(top: string): { config: RepoGatesConfig; rawHash: string; exists: boolean } {
   const missing = { config: {}, rawHash: "none", exists: false };
-  const wfDir = join(top, ".wf");
-  const cfgPath = join(wfDir, "gates.json");
+  const jiguDir = join(top, ".jigu");
+  const cfgPath = join(jiguDir, "gates.json");
   // A symlink or junction would let the config live outside the tree that the fingerprint and the base comparison see.
-  const dirSt = lstatIfExists(wfDir);
+  const dirSt = lstatIfExists(jiguDir);
   if (!dirSt) return missing;
   if (!dirSt.isDirectory() || dirSt.isSymbolicLink()) {
-    throw new Error(`${wfDir} must be a regular directory`);
+    throw new Error(`${jiguDir} must be a regular directory`);
   }
   const st = lstatIfExists(cfgPath);
   if (!st) return missing;
@@ -64,21 +64,21 @@ export function loadBaseRepoConfig(top: string, baseSha: string): BaseRepoConfig
   if (git(top, ["rev-parse", "--verify", "--quiet", `${baseSha}^{commit}`]).rc !== 0) {
     throw new Error(`Base commit not available in git object store: ${baseSha}`);
   }
-  const ls = git(top, ["ls-tree", baseSha, "--", ".wf/gates.json"]);
+  const ls = git(top, ["ls-tree", baseSha, "--", ".jigu/gates.json"]);
   if (ls.rc !== 0) {
-    throw new Error(`Cannot read .wf/gates.json of base ${baseSha}: ${ls.stderr}`);
+    throw new Error(`Cannot read .jigu/gates.json of base ${baseSha}: ${ls.stderr}`);
   }
   if (!ls.stdout) return { status: "missing" };
   const [mode, type, objectId] = ls.stdout.split(/\s+/);
   if ((mode !== "100644" && mode !== "100755") || type !== "blob" || !objectId) {
-    return { status: "invalid", reason: `base .wf/gates.json is not a regular file (mode ${mode ?? "?"})` };
+    return { status: "invalid", reason: `base .jigu/gates.json is not a regular file (mode ${mode ?? "?"})` };
   }
   const blob = git(top, ["cat-file", "blob", objectId]);
   if (blob.rc !== 0) {
-    throw new Error(`Cannot read .wf/gates.json of base ${baseSha}: ${blob.stderr}`);
+    throw new Error(`Cannot read .jigu/gates.json of base ${baseSha}: ${blob.stderr}`);
   }
   try {
-    return { status: "ok", config: parseRepoConfig(blob.stdout, `${baseSha}:.wf/gates.json`) };
+    return { status: "ok", config: parseRepoConfig(blob.stdout, `${baseSha}:.jigu/gates.json`) };
   } catch (err) {
     return { status: "invalid", reason: err instanceof Error ? err.message : String(err) };
   }
@@ -184,7 +184,7 @@ export function resolveGates(top: string, baseSha: string, cliCmds: string[]): R
   for (const c of cliCmds) {
     gates.push(parseCmdArg(c));
   }
-  // wf check reads the latest result per gate name, so a second gate with the same name would hide the first.
+  // jigu check reads the latest result per gate name, so a second gate with the same name would hide the first.
   const seen = new Set<string>();
   for (const g of gates) {
     if (seen.has(g.name)) throw new Error(`Duplicate gate name: ${g.name}`);
@@ -206,7 +206,7 @@ export function resolveGates(top: string, baseSha: string, cliCmds: string[]): R
 }
 
 function gateTimeoutMs(): number {
-  const raw = Number.parseInt(process.env.WF_GATE_TIMEOUT_MS || "", 10);
+  const raw = Number.parseInt(process.env.JIGU_GATE_TIMEOUT_MS || "", 10);
   return Number.isFinite(raw) && raw > 0 ? raw : 600_000;
 }
 

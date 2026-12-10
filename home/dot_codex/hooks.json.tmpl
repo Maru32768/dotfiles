@@ -1,13 +1,16 @@
 {{- $signingCmd := printf "\"%s\"" (joinPath .chezmoi.homeDir ".agents" "hooks" "block-signing-bypass") -}}
 {{- $jaStyleCmd := printf "\"%s\"" (joinPath .chezmoi.homeDir ".agents" "hooks" "ja-style") -}}
+{{- $jiguGuardCmd := printf "\"%s\"" (joinPath .chezmoi.homeDir ".agents" "hooks" "jigu-guard") -}}
 {{- $usageLogPath := joinPath .chezmoi.homeDir ".local" "bin" "usage-log" -}}
 {{- $usageLogCmd := printf "sh -c 'nohup uv run --quiet --script \"%s\" collect --quiet >/dev/null 2>&1 </dev/null &'" $usageLogPath -}}
 {{- if eq .chezmoi.os "windows" -}}
 {{-   $signingBin := printf "%s.exe" (joinPath .chezmoi.homeDir ".agents" "hooks" "block-signing-bypass") | replace "/" "\\" -}}
 {{-   $jaStyleBin := printf "%s.exe" (joinPath .chezmoi.homeDir ".agents" "hooks" "ja-style") | replace "/" "\\" -}}
+{{-   $jiguGuardBin := printf "%s.exe" (joinPath .chezmoi.homeDir ".agents" "hooks" "jigu-guard") | replace "/" "\\" -}}
 {{-   $usageLogWin := $usageLogPath | replace "/" "\\" -}}
 {{-   $signingCmd = printf "cmd.exe /c \"%s\"" $signingBin -}}
 {{-   $jaStyleCmd = printf "cmd.exe /c \"%s\"" $jaStyleBin -}}
+{{-   $jiguGuardCmd = printf "cmd.exe /c \"%s\"" $jiguGuardBin -}}
 {{-   $usageLogCmd = printf "powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -Command \"try { Start-Process -WindowStyle Hidden -FilePath 'uv' -ArgumentList @('run','--quiet','--script','%s','collect','--quiet') } catch {}\"" $usageLogWin -}}
 {{- end -}}
 {
@@ -22,6 +25,16 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "matcher": "startup|resume|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": {{ $jiguGuardCmd | toJson }},
+            "timeout": 10
+          }
+        ]
       }
     ],
     "PreToolUse": [
@@ -31,6 +44,16 @@
           {
             "type": "command",
             "command": {{ $signingCmd | toJson }},
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": {{ $jiguGuardCmd | toJson }},
             "timeout": 10
           }
         ]

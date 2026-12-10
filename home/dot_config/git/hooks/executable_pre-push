@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Read stdin once so both jigu and any repo-local .git/hooks/pre-push receive the push ref list.
+input="$(cat)"
+feed_stdin() {
+  if [ -n "$input" ]; then
+    printf '%s\n' "$input"
+  fi
+}
+
+if command -v jigu >/dev/null 2>&1; then
+  feed_stdin | jigu guard pre-push --stdin --fail-open
+elif [ -x "$HOME/.local/bin/jigu" ]; then
+  feed_stdin | "$HOME/.local/bin/jigu" guard pre-push --stdin --fail-open
+fi
+
+# Chain to the repository's own .git/hooks/pre-push if present and executable.
+git_dir="$(git rev-parse --git-dir 2>/dev/null || true)"
+if [ -n "$git_dir" ]; then
+  local_hook="$git_dir/hooks/pre-push"
+  self_real="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
+  if [ -x "$local_hook" ]; then
+    local_real="$(cd "$(dirname "$local_hook")" && pwd)/$(basename "$local_hook")"
+    if [ "$local_real" != "$self_real" ]; then
+      feed_stdin | "$local_hook" "$@"
+    fi
+  fi
+fi

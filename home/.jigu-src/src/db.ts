@@ -2,10 +2,11 @@ import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { commonDir, sameRepository } from "./git.ts";
 import type { RunRow } from "./types.ts";
 
 export function stateRoot(): string {
-  return resolve(process.env.WF_STATE_DIR || join(homedir(), ".local", "state", "wf"));
+  return resolve(process.env.JIGU_STATE_DIR || join(homedir(), ".local", "state", "jigu"));
 }
 
 export function artifactsDir(runId: string): string {
@@ -18,10 +19,17 @@ export function nowIso(): string {
   return new Date().toISOString();
 }
 
+function ensureColumn(db: DatabaseSync, table: string, column: string, definition: string): void {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  if (!cols.some((c) => c.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
+
 export function openDb(): DatabaseSync {
   const root = stateRoot();
   mkdirSync(root, { recursive: true });
-  const dbPath = join(root, "wf.sqlite");
+  const dbPath = join(root, "jigu.sqlite");
   const db = new DatabaseSync(dbPath);
   db.exec(`
     PRAGMA busy_timeout = 5000;
@@ -33,12 +41,14 @@ export function openDb(): DatabaseSync {
       run_id TEXT PRIMARY KEY,
       stack_id TEXT,
       repo_root TEXT NOT NULL,
+      git_common_dir TEXT,
       branch TEXT NOT NULL,
       base_sha TEXT NOT NULL,
       status TEXT NOT NULL,
       spec_path TEXT,
       spec_hash TEXT NOT NULL,
       gate_def_hash TEXT NOT NULL,
+      cli_cmds_json TEXT,
       risk TEXT NOT NULL,
       retry_count INTEGER NOT NULL DEFAULT 0,
       max_retries INTEGER NOT NULL DEFAULT 3,
@@ -69,7 +79,32 @@ export function openDb(): DatabaseSync {
       payload_json TEXT NOT NULL,
       created_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS guard_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      repo_root TEXT NOT NULL,
+      git_common_dir TEXT,
+      branch TEXT,
+      action TEXT NOT NULL,
+      decision TEXT NOT NULL,
+      reason TEXT,
+      target_ref TEXT,
+      target_sha TEXT,
+      run_id TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS manual_skips (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      git_common_dir TEXT NOT NULL,
+      commit_sha TEXT NOT NULL,
+      reason TEXT NOT NULL,
+      used_at TEXT,
+      created_at TEXT NOT NULL
+    );
   `);
+  ensureColumn(db, "runs", "git_common_dir", "TEXT");
+  ensureColumn(db, "runs", "cli_cmds_json", "TEXT");
   return db;
 }
 
@@ -103,11 +138,51 @@ export function recordEvent(
   );
 }
 
+export interface GuardEventInput {
+  repoRoot: string;
+  gitCommonDir: string | null;
+  branch: string | null;
+  action: string;
+  decision: "ALLOW" | "BLOCK" | "WARN" | "UNGATED_PUSH" | "SKIPPED" | "MANUAL_SKIP";
+  reason?: string | null;
+  targetRef?: string | null;
+  targetSha?: string | null;
+  runId?: string | null;
+}
+
+export function recordGuardEvent(db: DatabaseSync, input: GuardEventInput): void {
+  db.prepare(
+    `INSERT INTO guard_events(repo_root, git_common_dir, branch, action, decision, reason, target_ref, target_sha, run_id, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    input.repoRoot,
+    input.gitCommonDir,
+    input.branch,
+    input.action,
+    input.decision,
+    input.reason ?? null,
+    input.targetRef ?? null,
+    input.targetSha ?? null,
+    input.runId ?? null,
+    nowIso(),
+  );
+}
+
 export function getRun(db: DatabaseSync, runId: string): RunRow | undefined {
   return db.prepare("SELECT * FROM runs WHERE run_id = ?").get(runId) as RunRow | undefined;
 }
 
 export function latestRunForRepo(db: DatabaseSync, top: string, branch: string): RunRow | undefined {
+  const cd = commonDir(top);
+  if (cd) {
+    return db
+      .prepare(
+        `SELECT * FROM runs
+         WHERE (repo_root = ? OR git_common_dir = ?) AND branch = ?
+         ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+      )
+      .get(top, cd, branch) as RunRow | undefined;
+  }
   return db
     .prepare("SELECT * FROM runs WHERE repo_root = ? AND branch = ? ORDER BY created_at DESC, rowid DESC LIMIT 1")
     .get(top, branch) as RunRow | undefined;
@@ -126,4 +201,41 @@ export function latestVerifiedTree(db: DatabaseSync, runId: string): string | nu
     }
   }
   return null;
+}
+
+export function findVerifiedRunForTree(db: DatabaseSync, top: string, treeHash: string): RunRow | undefined {
+  const cd = commonDir(top);
+  const candidates = cd
+    ? (db
+        .prepare(
+          `SELECT * FROM runs
+           WHERE (git_common_dir = ? OR repo_root = ?) AND status IN ('GATED', 'READY_TO_LAND', 'LANDED')
+           ORDER BY updated_at DESC, rowid DESC LIMIT 100`,
+        )
+        .all(cd, top) as unknown as RunRow[])
+    : (db
+        .prepare(
+          `SELECT * FROM runs
+           WHERE status IN ('GATED', 'READY_TO_LAND', 'LANDED')
+           ORDER BY updated_at DESC, rowid DESC LIMIT 100`,
+        )
+        .all() as unknown as RunRow[]);
+
+  for (const run of candidates) {
+    if (!sameRepository(run.repo_root, top, run.git_common_dir)) continue;
+    if (latestVerifiedTree(db, run.run_id) === treeHash) {
+      return run;
+    }
+  }
+  return undefined;
+}
+
+export function parseSavedCmds(raw: string | null): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) && parsed.every((x) => typeof x === "string") ? parsed : [];
+  } catch {
+    return [];
+  }
 }

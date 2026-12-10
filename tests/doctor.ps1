@@ -56,6 +56,8 @@ Check 'git: commit signing on' { (& git config --global commit.gpgsign) -eq 'tru
 Check 'git: gpg.program has no path' { (& git config --global gpg.program) -eq 'gpg' }
 Check 'git: signing key set' { (& git config --global user.signingkey) -eq $GpgFingerprint.Substring(24) }
 Check 'git: old misspelled key removed' { -not (& git config --global user.signinkey) }
+Check 'git: global hooksPath configured' { (& git config --global core.hooksPath) -eq '~/.config/git/hooks' }
+Check 'git: global pre-push hook present' { Test-Path -LiteralPath (Join-Path $HOME '.config\git\hooks\pre-push') }
 
 if (& gpg --list-secret-keys $GpgFingerprint 2>$null) {
     Pass 'GPG signing key'
@@ -73,18 +75,42 @@ if ($opTokens.Count -gt 0) {
     Todo '1Password service account token: run op-run --set-token, see docs/secrets.md'
 }
 Check 'op-run on PATH' { Get-Command op-run.cmd -ErrorAction Stop }
+Check 'jigu resolves to .local\bin\jigu.cmd in PowerShell' {
+    $cmd = Get-Command jigu -ErrorAction Stop
+    $cmd.Source -eq (Join-Path $HOME '.local\bin\jigu.cmd')
+}
+Check 'jigu resolves to .local\bin\jigu in Git Bash' {
+    $hit = (& $GitBash -lc 'command -v jigu' 2>$null | Out-String).Trim()
+    $hit -match '/\.local/bin/jigu$'
+}
+Check 'jigu.cmd propagates non-zero exit code' {
+    & cmd.exe /c (Join-Path $HOME '.local\bin\jigu.cmd') __doctor_probe__ *> $null
+    $LASTEXITCODE -eq 2
+}
 
 $settings = Get-Content -Raw (Join-Path $HOME '.claude\settings.json') | ConvertFrom-Json
 $hookCommand = $settings.hooks.PreToolUse[0].hooks[0].command
 Check 'Claude settings: hook registered' { $hookCommand -match 'block-signing-bypass' }
+Check 'Claude settings: jigu-guard registered' {
+    ($settings.hooks.SessionStart[1].hooks[0].command -match 'jigu-guard') -and
+    ($settings.hooks.PreToolUse[1].hooks[0].command -match 'jigu-guard')
+}
 
 $codexHooks = Get-Content -Raw (Join-Path $HOME '.codex\hooks.json') | ConvertFrom-Json
 Check 'Codex hooks: usage-log SessionStart registered' { $codexHooks.hooks.SessionStart[0].hooks[0].command -match 'usage-log' }
+Check 'Codex hooks: jigu-guard registered' {
+    ($codexHooks.hooks.SessionStart[1].hooks[0].command -match 'jigu-guard') -and
+    ($codexHooks.hooks.PreToolUse[1].hooks[0].command -match 'jigu-guard')
+}
 Check 'Codex hooks: hook registered' { $codexHooks.hooks.PreToolUse[0].hooks[0].command -match 'block-signing-bypass' }
 Check 'Codex hooks: ja-style hook registered' { $codexHooks.hooks.PostToolUse[0].hooks[0].command -match 'ja-style' }
 
 $agyHooks = Get-Content -Raw (Join-Path $HOME '.gemini\config\hooks.json') | ConvertFrom-Json
 Check 'Antigravity hooks: hook registered' { $agyHooks.'block-signing-bypass'.PreToolUse[0].hooks[0].command -match 'block-signing-bypass' }
+Check 'Antigravity hooks: jigu-guard registered' {
+    ($agyHooks.'jigu-guard'.PreToolUse[0].hooks[0].command -match 'jigu-guard') -and
+    ($agyHooks.'jigu-guard'.PreInvocation[0].command -match 'jigu-guard')
+}
 Check 'Antigravity hooks: ja-style hook registered' {
     ($agyHooks.'ja-style'.PostToolUse[0].hooks[0].command -match 'ja-style') -and
     ($agyHooks.'ja-style'.PreInvocation[0].command -match 'ja-style')

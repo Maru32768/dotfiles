@@ -1,5 +1,5 @@
 {
-  "name": "wf",
+  "name": "jigu",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -8,7 +8,7 @@
     "lint": "oxlint --deny-warnings src test && prettier --check .",
     "format": "prettier --write .",
     "test": "node --test test/*.test.ts",
-    "build": "esbuild src/cli.ts --bundle --platform=node --format=esm --target=node26 --external:node:* --banner:js=\"#!/usr/bin/env node\" --outfile=dist/wf.mjs",
+    "build": "esbuild src/cli.ts --bundle --platform=node --format=esm --target=node26 --external:node:* --banner:js=\"#!/usr/bin/env node\" --outfile=dist/jigu.mjs",
     "check": "npm run typecheck && npm run lint && npm test"
   },
   "dependencies": {

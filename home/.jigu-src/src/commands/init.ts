@@ -2,10 +2,21 @@ import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { inTx, latestRunForRepo, latestVerifiedTree, nowIso, openDb, recordEvent } from "../db.ts";
-import { WfExitError } from "../errors.ts";
+import { JiguExitError } from "../errors.ts";
 import { fileHashOrNone } from "../fingerprint.ts";
-import { commitTree, git, isAncestor, remoteDefaultHead, repoTop, resolveCommitSha } from "../git.ts";
 import { resolveGates } from "../gates.ts";
+import {
+  commitTree,
+  commonDir,
+  currentBranch,
+  headSha,
+  isAncestor,
+  mergeBase,
+  remoteDefaultHead,
+  repoTop,
+  resolveCommitSha,
+} from "../git.ts";
+import { reconcileLandedRuns } from "../reconcile.ts";
 import type { RunRow, RunStatus } from "../types.ts";
 
 export interface InitOptions {
@@ -23,14 +34,16 @@ export interface InitResult {
   run_id: string;
   status: RunStatus;
   repo_root: string;
+  git_common_dir: string | null;
   branch: string;
   base_sha: string;
   spec_hash: string;
   gate_def_hash: string;
+  next: string;
 }
 
 // A new run on a branch resets base_sha, the retry count and the approvals, so it must not be a way to make
-// committed changes to protected tests or .wf/gates.json part of the base. Returns why the new base needs a human.
+// committed changes to protected tests or .jigu/gates.json part of the base. Returns why the new base needs a human.
 function baseChangeBlock(
   top: string,
   prev: RunRow | undefined,
@@ -47,6 +60,12 @@ function baseChangeBlock(
   return "base_not_verified_after_landing";
 }
 
+function resolveDefaultBaseSha(top: string, head: string): string {
+  const remoteHead = remoteDefaultHead(top);
+  if (!remoteHead) return head;
+  return mergeBase(top, head, remoteHead) ?? head;
+}
+
 // approvalConsumedForBase: --approve-acceptance-change was spent on base_advance and covers nothing else in this call.
 export function insertRunRecord(
   db: DatabaseSync,
@@ -54,15 +73,18 @@ export function insertRunRecord(
   opts: InitOptions,
 ): { run: InitResult; approvalConsumedForBase: boolean } {
   const top = repoTop(cwd);
-  const branch = git(top, ["rev-parse", "--abbrev-ref", "HEAD"]).stdout || "detached";
-  const head = git(top, ["rev-parse", "HEAD"]).stdout;
-  const baseSha = opts.base ? resolveCommitSha(top, opts.base) : head;
+  reconcileLandedRuns(db, top);
+  const cd = commonDir(top);
+  const branch = currentBranch(top);
+  const head = headSha(top);
+  const baseSha = opts.base ? resolveCommitSha(top, opts.base) : resolveDefaultBaseSha(top, head);
   const runId = opts.runId || `${branch.replace(/[^a-zA-Z0-9._-]/g, "-")}-${randomBytes(4).toString("hex")}`;
   const stackId = opts.stackId ?? null;
   const risk = opts.risk || "medium";
   const maxRetries = opts.maxRetries ?? 3;
   const specPath = opts.spec ? resolve(cwd, opts.spec) : null;
   const specHash = fileHashOrNone(specPath);
+  const cliCmdsJson = opts.cmds?.length ? JSON.stringify(opts.cmds) : null;
   const { gateDefHash } = resolveGates(top, baseSha, opts.cmds ?? []);
 
   // One transaction from reading the previous run to inserting the new one, so concurrent inits cannot both pass.
@@ -78,6 +100,7 @@ export function insertRunRecord(
         existing_base_sha: prev.base_sha,
         requested_base_sha: baseSha,
         head_sha: head,
+        next: `jigu init --approve-acceptance-change`,
       };
       recordEvent(db, prev.run_id, "BASE_SHA_ADVANCE_BLOCKED", payload);
       return { blocked: { prev, block, payload } };
@@ -95,11 +118,27 @@ export function insertRunRecord(
       });
     }
     db.prepare(
-      `INSERT INTO runs(run_id, stack_id, repo_root, branch, base_sha, status, spec_path, spec_hash, gate_def_hash, risk, retry_count, max_retries, owner_pid, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, 'RUNNING', ?, ?, ?, ?, 0, ?, 0, ?, ?)`,
-    ).run(runId, stackId, top, branch, baseSha, specPath, specHash, gateDefHash, risk, maxRetries, ts, ts);
+      `INSERT INTO runs(run_id, stack_id, repo_root, git_common_dir, branch, base_sha, status, spec_path, spec_hash, gate_def_hash, cli_cmds_json, risk, retry_count, max_retries, owner_pid, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'RUNNING', ?, ?, ?, ?, ?, 0, ?, 0, ?, ?)`,
+    ).run(
+      runId,
+      stackId,
+      top,
+      cd,
+      branch,
+      baseSha,
+      specPath,
+      specHash,
+      gateDefHash,
+      cliCmdsJson,
+      risk,
+      maxRetries,
+      ts,
+      ts,
+    );
     recordEvent(db, runId, "INIT", {
       repo_root: top,
+      git_common_dir: cd,
       branch,
       base_sha: baseSha,
       risk,
@@ -120,7 +159,7 @@ export function insertRunRecord(
 
   if (outcome.blocked) {
     const { prev, block, payload } = outcome.blocked;
-    throw new WfExitError(
+    throw new JiguExitError(
       `New run on ${branch} needs human approval (${block}); previous run ${prev.run_id} is ${prev.status} with base ${prev.base_sha.slice(0, 8)}. Re-run with --approve-acceptance-change after human approval.`,
       4,
       { status: "WAITING_HUMAN", ...payload },
@@ -132,10 +171,12 @@ export function insertRunRecord(
       run_id: runId,
       status: "RUNNING",
       repo_root: top,
+      git_common_dir: cd,
       branch,
       base_sha: baseSha,
       spec_hash: specHash,
       gate_def_hash: gateDefHash,
+      next: "jigu gate",
     },
     approvalConsumedForBase: outcome.approvalConsumedForBase,
   };

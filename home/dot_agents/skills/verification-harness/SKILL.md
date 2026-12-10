@@ -32,7 +32,7 @@ description: 変更対象の性質に合う自動検証ハーネスを組み、R
 1. 検査対象を、正常系、拒否すべき入力、境界入力(空･0･上限･NULL･重複･Unicode)、守る互換性と不変条件の4つに分ける。
 2. 合否は外から観測できる事後条件で決める。公開APIの返り値、HTTPステータスと応答本文、実DBの行、出力ファイルと終了コードを見る。期待値は、実装のループを写した式ではなく、代数的な性質か素朴な参照モデルから出す。
 3. 非決定要素(時刻･乱数･ポート･シード･順序)は固定するか、最小限に正規化する。
-4. 承認済みの受け入れテスト、正規化と除外の定義、承認済みスナップショットの基準ディレクトリ、ゲートの入口スクリプトを、`.wf/gates.json`の`protected_acceptance_tests`と`CODEOWNERS`で守る。新しく配備するリポジトリでは`templates/gates.json`と`templates/CODEOWNERS`を基にし、`scripts/check-tier0-guards.sh`をリポジトリの`scripts/`へ写す。
+4. 承認済みの受け入れテスト、正規化と除外の定義、承認済みスナップショットの基準ディレクトリ、ゲートの入口スクリプトを、`.jigu/gates.json`の`protected_acceptance_tests`と`CODEOWNERS`で守る。新しく配備するリポジトリでは`templates/gates.json`と`templates/CODEOWNERS`を基にし、`scripts/check-tier0-guards.sh`をリポジトリの`scripts/`へ写す。
 
 ## 3. Redを確かめる
 
@@ -56,10 +56,10 @@ bash <このスキルのディレクトリ>/scripts/mutate.sh [--log <tsv>] <pat
 ## 4. フィードバックの階層に置く
 
 - **Tier 0**(10秒未満、編集のたび): 型と構造のチェック、`scripts/check-tier0-guards.sh`、単体テスト、試行数50〜100のPBT、着手前の読み取りプローブ(Contract Before Code)。
-- **Tier 1**(10秒〜5分、`wf gate`): Testcontainersの統合テスト、契約テスト、認可マトリクス、差分Mutation、昇格済みのE2E。`default_gates`か、対象のパスに連動する`path_addons`に置く。
+- **Tier 1**(10秒〜5分、`jigu gate`): Testcontainersの統合テスト、契約テスト、認可マトリクス、差分Mutation、昇格済みのE2E。`default_gates`か、対象のパスに連動する`path_addons`に置く。
 - **Tier 2**(5分以上、非同期や夜間): 長時間のFuzzing、大量のシードでのシミュレーション、Browserの探索。見つかった最小の反例、失敗したシード、安定した動線は、Tier 0か1の決定論的な回帰テストへ昇格させる。
 
-`.wf/gates.json`に足すコマンドは、実在する非対話のコマンドを1回動かし、終了コードを見てから登録する。
+`.jigu/gates.json`に足すコマンドは、実在する非対話のコマンドを1回動かし、終了コードを見てから登録する。
 
 ## 完了条件
 
@@ -68,4 +68,4 @@ bash <このスキルのディレクトリ>/scripts/mutate.sh [--log <tsv>] <pat
 - 変更性質に対応する全ハーネスで、期待するRedの出力と、復元後のGreenを確認した。
 - 非決定要素(時刻･乱数･ポート･シード)を固定し、各ハーネスのTier 0/1/2への配置が実行時間と整合している。
 - 保護している受け入れ基準、スナップショット、ゲート定義を、人間の承認なしに緩めていない。
-- `wf check`が終了コード`0`で終わり(`wf`を使わないリポジトリでは検証コマンドがすべて通り)、`git status --porcelain`が空か対象の変更だけを示す(変異が残っていない)。
+- `jigu check`が終了コード`0`で終わり(`jigu`を使わないリポジトリでは検証コマンドがすべて通り)、`git status --porcelain`が空か対象の変更だけを示す(変異が残っていない)。

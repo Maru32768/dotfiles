@@ -111,7 +111,7 @@ reset
 
 out=$(cd "$repo" && bash "$guard" 2>&1)
 if [ $? = 2 ] && grep -q usage <<<"$out"; then pass "基準を渡さないと2"; else fail "基準を渡さないと2"; fi
-out=$(cd "$repo" && WF_BASE_SHA=0000000000000000000000000000000000000000 bash "$guard" 2>&1)
+out=$(cd "$repo" && JIGU_BASE_SHA=0000000000000000000000000000000000000000 bash "$guard" 2>&1)
 if [ $? = 2 ]; then pass "知らない基準のコミットは2"; else fail "知らない基準のコミットは2"; fi
 
 if [ "$failures" -gt 0 ]; then
