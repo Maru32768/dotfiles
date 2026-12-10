@@ -1,0 +1,36 @@
+{
+  "default_gates": [
+    {
+      "name": "web-check",
+      "cmd": ["npm", "--prefix", "web", "run", "check"]
+    }
+  ],
+  "path_addons": [
+    {
+      "name": "web-unit",
+      "patterns": ["web/**"],
+      "cmd": ["npm", "--prefix", "web", "test"]
+    },
+    {
+      "name": "server-test",
+      "patterns": ["server/**"],
+      "cmd": ["./server/gradlew", "-p", "server", "test"]
+    },
+    {
+      "name": "api-check",
+      "patterns": ["typespec/**", "api/**", "web/src/generated/**", "server/src/generated/**"],
+      "cmd": ["npm", "run", "api:check"]
+    },
+    {
+      "name": "edge-test",
+      "patterns": ["edge/**"],
+      "cmd": ["npm", "--prefix", "edge", "test"]
+    },
+    {
+      "name": "enrichment-test",
+      "patterns": ["scripts/enrichment/**", ".claude/skills/shop-research/**"],
+      "cmd": ["npm", "run", "test:enrichment"]
+    }
+  ],
+  "protected_acceptance_tests": ["e2e/tests/**"]
+}

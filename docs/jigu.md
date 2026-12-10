@@ -201,9 +201,9 @@ jigu report --since 30
 - `RETRY_LIMIT_REACHED`と手動の`jigu friction`: 2回以上繰り返したミスを`correct`スキルに渡し、型、構造のlint、Tier 0のゲート(`verification-harness`の`scripts/check-tier0-guards.sh`など)で防げる形にする。
 - `ENV_BLOCKED`: 同じ`exit_code`が続くゲートは、環境の準備(コンテナの起動、認証の更新)を手順か`envBlockedExitCodes`に反映する。
 
-## `.jigu/gates.json`の書き方
+## `.jigu/gates.json`と外部設定(`~/.config/jigu/repos/`)の書き方
 
-リポジトリ直下に`.jigu/gates.json`を置くと、毎回`--cmd`を渡さずにゲートを回せる。無い場合は`jigu gate --cmd name=command`で都度指定する。
+リポジトリ直下に`.jigu/gates.json`を置くか、OSSリポジトリを汚したくない場合はリポジトリ外の`~/.config/jigu/repos/<owner>__<repo>.json`(`origin`リモートURLから小文字正規化、リモートが無い場合はディレクトリ名。環境変数`JIGU_CONFIG_DIR`で変更可)に置くと、毎回`--cmd`を渡さずにゲートを回せる。両方あるときはリポジトリ内の`.jigu/gates.json`が優先される。どちらも無い場合は`jigu gate --cmd name=command`で都度指定する。`dotfiles`側(`home/dot_config/jigu/repos/`)に置けば`chezmoi apply`で全マシンへ同期される。
 
 ```json
 {
@@ -261,7 +261,7 @@ jigu report --since 30
 | `status` | `jigu status [--run-id <id>] [--brief] [--json]`<br/>現在の状態、リトライ回数、直近20件のゲート結果、摩擦イベント、`stale_owner_detected`、次のコマンド(`next`)を表示する。`--brief`はセッション開始フック向けの1行要約で常に`0`を返す |
 | `state` | `jigu state <run_id> <STATUS> [--reason <text>]`<br/>許可遷移表に従って状態を手動遷移させる。`WAITING_HUMAN`→`RUNNING`は`--reason`必須で、`WAITING_HUMAN`/`BLOCKED`→`RUNNING`時は`retry_count`を`0`へ戻す |
 | `skip` | `jigu skip --reason <text> [--json]`<br/>現在の`HEAD`コミットSHAに紐づく1回限りの非常迂回を記録し、摩擦イベントを残す(人間の指示時のみ使用) |
-| `setup` | `jigu setup [--install-hook] [--force] [--json]`<br/>リポジトリのビルド設定から`.jigu/gates.json`の雛形を作る(判別不能時はTODO雛形を作って`1`)。`--install-hook`でリポジトリローカルの`core.hooksPath`の`pre-push`に1行追記する |
+| `setup` | `jigu setup [--external] [--install-hook] [--force] [--json]`<br/>リポジトリのビルド設定から`.jigu/gates.json`の雛形を作る(`--external`で`~/.config/jigu/repos/<slug>.json`へ出力、判別不能時はTODO雛形を作って`1`)。`--install-hook`でリポジトリローカルの`core.hooksPath`の`pre-push`に挿入する |
 | `doctor` | `jigu doctor [--json]`<br/>Node 26+、`jigu`のPATH解決、Windowsランチャーの終了コード伝播、SQLite DB、Git `pre-push`フック、`.jigu/gates.json`の妥当性を診断する |
 | `friction` | `jigu friction <run_id> <kind> <note>`<br/>着地後欠陥や仕様逆戻りなど、ゲート外の摩擦イベントを手動記録する |
 | `report` | `jigu report [--since <days>] [--json]`<br/>指定日数(既定30日)の状態別ラン数、ゲート別結果集計、関所統計(`guard_stats`･`gated_push_rate`)、直近50件の摩擦イベントをJSONで出力する |

@@ -22,7 +22,7 @@ const USAGE = [
   "  jigu status     [--run-id <id>] [--brief] [--json]",
   "  jigu state      <run_id> <RUNNING|GATED|BLOCKED|WAITING_HUMAN|READY_TO_LAND|LANDED|ABORTED> [--reason <text>]",
   "  jigu skip       --reason <text> [--json]",
-  "  jigu setup      [--install-hook] [--force] [--json]",
+  "  jigu setup      [--external] [--install-hook] [--force] [--json]",
   "  jigu doctor     [--json]",
   "  jigu friction   <run_id> <kind> <note>",
   "  jigu report     [--since <days>] [--json]",
@@ -216,6 +216,7 @@ function main(): number {
       const { values } = parseArgs({
         args: rest,
         options: {
+          external: { type: "boolean", default: false },
           "install-hook": { type: "boolean", default: false },
           force: { type: "boolean", default: false },
           json: { type: "boolean", default: false },
@@ -223,6 +224,7 @@ function main(): number {
         strict: true,
       });
       return cmdSetup(cwd, {
+        external: Boolean(values.external),
         installHook: Boolean(values["install-hook"]),
         force: Boolean(values.force),
         asJson: Boolean(values.json),

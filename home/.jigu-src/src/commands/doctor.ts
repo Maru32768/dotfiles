@@ -138,8 +138,8 @@ export function cmdDoctor(cwd: string, asJson: boolean): number {
         name: "repo_gates_config",
         status: cfg.exists ? "PASS" : "WARN",
         detail: cfg.exists
-          ? `.jigu/gates.json valid (default_gates=${(cfg.config.default_gates ?? []).length}, path_addons=${(cfg.config.path_addons ?? []).length})`
-          : ".jigu/gates.json not found (optional: run 'jigu setup')",
+          ? `${cfg.source} config valid at ${cfg.path} (default_gates=${(cfg.config.default_gates ?? []).length}, path_addons=${(cfg.config.path_addons ?? []).length})`
+          : ".jigu/gates.json and external ~/.config/jigu/repos/<slug>.json not found (optional: run 'jigu setup')",
       });
     } catch (err) {
       checks.push({

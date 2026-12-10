@@ -19,7 +19,12 @@ function runJigu(
   const res = spawnSync(process.execPath, [JIGU_ENTRY, ...args], {
     cwd,
     input: opts?.input,
-    env: { ...process.env, JIGU_STATE_DIR: stateDir, ...opts?.extraEnv },
+    env: {
+      ...process.env,
+      JIGU_STATE_DIR: stateDir,
+      JIGU_CONFIG_DIR: join(stateDir, "..", "config"),
+      ...opts?.extraEnv,
+    },
     encoding: "utf8",
   });
   return { rc: res.status ?? -1, stdout: (res.stdout ?? "").trim(), stderr: (res.stderr ?? "").trim() };
@@ -516,6 +521,69 @@ test("G9: openDb migrates legacy runs table without git_common_dir or cli_cmds_j
 
     const g = runJigu(env.repo, env.stateDir, ["gate", "--json"]);
     assert.equal(g.rc, 0, g.stdout || g.stderr);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("G12: external repo config enforces gates and guard without touching the repository tree", () => {
+  const env = makeRepoWithRemote(false);
+  try {
+    const cfgDir = join(env.root, "config");
+    mkdirSync(join(cfgDir, "repos"), { recursive: true });
+    // Local bare remote has no SSH/HTTPS owner, so external config matches repo directory slug "repo"
+    writeFileSync(
+      join(cfgDir, "repos", "repo.json"),
+      JSON.stringify({
+        default_gates: [{ name: "ext-unit", cmd: [process.execPath, "-e", "process.exit(0)"] }],
+        path_addons: [{ name: "ext-ui", patterns: ["ui/**"], cmd: [process.execPath, "-e", "process.exit(0)"] }],
+      }),
+      "utf8",
+    );
+
+    const brief = runJigu(env.repo, env.stateDir, ["status", "--brief"]);
+    assert.equal(brief.rc, 0);
+    assert.match(brief.stdout, /configured \(external, gates=ext-unit \+1 addons\)/);
+
+    const baseSha = gitIn(env.repo, ["rev-parse", "HEAD"]);
+    writeFileSync(join(env.repo, "ui", "view.js"), "export const ui = 2;\n", "utf8");
+    gitIn(env.repo, ["commit", "-qam", "ui change"]);
+    const newSha = gitIn(env.repo, ["rev-parse", "HEAD"]);
+
+    // Unverified push to main is blocked using external config
+    const blocked = runJigu(env.repo, env.stateDir, ["guard", "pre-push", "--stdin", "--json"], {
+      input: `refs/heads/main ${newSha} refs/heads/main ${baseSha}\n`,
+    });
+    assert.equal(blocked.rc, 1);
+
+    // Gate runs both default + path_addon from external config without dirtying repo
+    const g = runJigu(env.repo, env.stateDir, ["gate", "--json"]);
+    assert.equal(g.rc, 0, g.stdout || g.stderr);
+    assert.deepEqual(
+      (JSON.parse(g.stdout) as { results: Array<{ gate: string }> }).results.map((r) => r.gate),
+      ["ext-unit", "ext-ui"],
+    );
+    assert.equal(existsSync(join(env.repo, ".jigu")), false);
+
+    // Now push is allowed
+    const allowed = runJigu(env.repo, env.stateDir, ["guard", "pre-push", "--stdin", "--json"], {
+      input: `refs/heads/main ${newSha} refs/heads/main ${baseSha}\n`,
+    });
+    assert.equal(allowed.rc, 0, allowed.stdout || allowed.stderr);
+
+    // setup --external writes into JIGU_CONFIG_DIR/repos without creating .jigu inside repo
+    const setupDir = join(env.root, "config-setup");
+    writeFileSync(
+      join(env.repo, "package.json"),
+      JSON.stringify({ name: "oss", scripts: { check: 'node -e "process.exit(0)"' } }),
+      "utf8",
+    );
+    const setupRes = runJigu(env.repo, env.stateDir, ["setup", "--external", "--json"], {
+      extraEnv: { JIGU_CONFIG_DIR: setupDir },
+    });
+    assert.equal(setupRes.rc, 0, setupRes.stdout || setupRes.stderr);
+    assert.equal(existsSync(join(setupDir, "repos", "repo.json")), true);
+    assert.equal(existsSync(join(env.repo, ".jigu")), false);
   } finally {
     env.cleanup();
   }

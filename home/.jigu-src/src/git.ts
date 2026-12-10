@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 
 export function git(cwd: string, args: string[]): { rc: number; stdout: string; stderr: string } {
   const res = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8" });
@@ -169,4 +169,57 @@ export function treesInRange(top: string, fromExclusive: string, toInclusive: st
   const res = git(top, ["log", "--format=%T", "-n", String(maxCount), `${fromExclusive}..${toInclusive}`]);
   if (res.rc !== 0 || !res.stdout) return [];
   return res.stdout.split(/\r?\n/).filter((line) => line.length > 0);
+}
+
+function sanitizeSlugPart(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/\.git$/i, "")
+    .replace(/[^a-z0-9._-]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+// Extracts a stable lowercase "owner__repo" slug from SSH or HTTPS remote URLs (e.g. git@github.com:Owner/Repo.git).
+export function parseRemoteRepoSlug(rawUrl: string): string | null {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  let pathPart: string | null = null;
+  const scp = /^[^@\s/]+@[^:\s/]+:(.+)$/.exec(trimmed);
+  if (scp?.[1]) {
+    pathPart = scp[1];
+  } else if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) {
+    try {
+      pathPart = new URL(trimmed).pathname;
+    } catch {
+      return null;
+    }
+  }
+  if (!pathPart) return null;
+  const parts = pathPart
+    .replace(/\\/g, "/")
+    .split("/")
+    .map((p) => p.trim())
+    .filter((p) => p.length > 0);
+  if (parts.length < 2) return null;
+  const owner = sanitizeSlugPart(parts[parts.length - 2] ?? "");
+  const repo = sanitizeSlugPart(parts[parts.length - 1] ?? "");
+  if (!owner || !repo) return null;
+  return `${owner}__${repo}`;
+}
+
+export function repoExternalSlugs(top: string, remote = "origin"): string[] {
+  const slugs: string[] = [];
+  const urlRes = git(top, ["remote", "get-url", remote]);
+  if (urlRes.rc === 0 && urlRes.stdout) {
+    const remoteSlug = parseRemoteRepoSlug(urlRes.stdout);
+    if (remoteSlug) slugs.push(remoteSlug);
+  }
+  const cd = commonDir(top);
+  const rootName = cd && basename(cd) === ".git" ? basename(dirname(cd)) : basename(top);
+  const dirSlug = sanitizeSlugPart(rootName);
+  if (dirSlug && !slugs.includes(dirSlug)) {
+    slugs.push(dirSlug);
+  }
+  return slugs;
 }

@@ -82,6 +82,8 @@ OneDrive/**
 .config/environment.d/**
 .config/git/hooks
 .config/git/hooks/**
+.config/jigu
+.config/jigu/**
 .vim
 .vim/**
 .vimrc

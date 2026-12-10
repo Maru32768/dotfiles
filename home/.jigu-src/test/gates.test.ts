@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
-import { changedFilesSince } from "../src/git.ts";
+import { changedFilesSince, parseRemoteRepoSlug } from "../src/git.ts";
 import {
   classifyFailure,
   detectGatesConfigWeakening,
@@ -272,8 +272,54 @@ test("U-8: runShellOrExec expands {base_sha} and {artifacts_dir} and executes np
   assert.equal(npmRes.rc, 0, npmRes.stderr);
 });
 
-test("U-9: verification-harness templates/gates.json matches RepoGatesConfigSchema", () => {
+test("U-9: verification-harness templates/gates.json and dot_config/jigu/repos/*.json match RepoGatesConfigSchema", () => {
   const tplPath = resolve(import.meta.dirname, "../../dot_agents/skills/verification-harness/templates/gates.json");
   const parsed = RepoGatesConfigSchema.safeParse(JSON.parse(readFileSync(tplPath, "utf8")));
   assert.equal(parsed.success, true);
+
+  const reposDir = resolve(import.meta.dirname, "../../dot_config/jigu/repos");
+  const repoConfigs = readdirSync(reposDir).filter((f) => f.endsWith(".json"));
+  assert.ok(repoConfigs.length >= 2);
+  for (const file of repoConfigs) {
+    const res = RepoGatesConfigSchema.safeParse(JSON.parse(readFileSync(join(reposDir, file), "utf8")));
+    assert.equal(res.success, true, `Invalid schema in ${file}`);
+  }
+});
+
+test("U-10: parseRemoteRepoSlug normalizes SSH and HTTPS remotes and loadRepoConfig falls back to external config", () => {
+  assert.equal(parseRemoteRepoSlug("git@github.com:Maru32768/lattice.git"), "maru32768__lattice");
+  assert.equal(parseRemoteRepoSlug("https://github.com/Maru32768/NoodleMap"), "maru32768__noodlemap");
+  assert.equal(parseRemoteRepoSlug("https://github.com/Owner/Repo.git"), "owner__repo");
+  assert.equal(parseRemoteRepoSlug("/tmp/local-bare.git"), null);
+
+  const r = tempRepo();
+  const cfgDir = mkdtempSync(join(tmpdir(), "jigu-ext-cfg-"));
+  const prevCfgDir = process.env.JIGU_CONFIG_DIR;
+  process.env.JIGU_CONFIG_DIR = cfgDir;
+  try {
+    r.git(["remote", "add", "origin", "git@github.com:ExampleOrg/DemoApp.git"]);
+    assert.equal(loadRepoConfig(r.dir).exists, false);
+
+    mkdirSync(join(cfgDir, "repos"), { recursive: true });
+    writeFileSync(
+      join(cfgDir, "repos", "exampleorg__demoapp.json"),
+      JSON.stringify({ default_gates: [{ name: "ext-unit", cmd: ["node", "-e", "process.exit(0)"] }] }),
+      "utf8",
+    );
+    const ext = loadRepoConfig(r.dir);
+    assert.equal(ext.exists, true);
+    assert.equal(ext.source, "external");
+    assert.equal(ext.config.default_gates?.[0]?.name, "ext-unit");
+
+    // In-repo .jigu/gates.json takes precedence over external config
+    writeConfig(r.dir, BASE_CFG);
+    const repo = loadRepoConfig(r.dir);
+    assert.equal(repo.source, "repo");
+    assert.equal(repo.config.default_gates?.[0]?.name, "unit");
+  } finally {
+    if (prevCfgDir === undefined) delete process.env.JIGU_CONFIG_DIR;
+    else process.env.JIGU_CONFIG_DIR = prevCfgDir;
+    r.cleanup();
+    rmSync(cfgDir, { recursive: true, force: true });
+  }
 });

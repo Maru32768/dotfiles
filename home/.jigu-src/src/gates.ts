@@ -1,9 +1,10 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, type Stats } from "node:fs";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import picomatch from "picomatch";
 import { sha256 } from "./fingerprint.ts";
-import { changedFilesSince, git } from "./git.ts";
+import { changedFilesSince, git, repoExternalSlugs } from "./git.ts";
 import { RepoGatesConfigSchema, type GateSpec, type RepoGatesConfig } from "./types.ts";
 
 const ENV_BLOCKED_RE =
@@ -37,23 +38,66 @@ function lstatIfExists(path: string): Stats | null {
   }
 }
 
-export function loadRepoConfig(top: string): { config: RepoGatesConfig; rawHash: string; exists: boolean } {
-  const missing = { config: {}, rawHash: "none", exists: false };
+export function configRoot(): string {
+  return resolve(process.env.JIGU_CONFIG_DIR || join(homedir(), ".config", "jigu"));
+}
+
+export interface LoadedRepoConfig {
+  config: RepoGatesConfig;
+  rawHash: string;
+  exists: boolean;
+  source: "repo" | "external" | "none";
+  path: string | null;
+}
+
+export function loadRepoConfig(top: string): LoadedRepoConfig {
+  const missing: LoadedRepoConfig = { config: {}, rawHash: "none", exists: false, source: "none", path: null };
   const jiguDir = join(top, ".jigu");
   const cfgPath = join(jiguDir, "gates.json");
   // A symlink or junction would let the config live outside the tree that the fingerprint and the base comparison see.
   const dirSt = lstatIfExists(jiguDir);
-  if (!dirSt) return missing;
-  if (!dirSt.isDirectory() || dirSt.isSymbolicLink()) {
-    throw new Error(`${jiguDir} must be a regular directory`);
+  if (dirSt) {
+    if (!dirSt.isDirectory() || dirSt.isSymbolicLink()) {
+      throw new Error(`${jiguDir} must be a regular directory`);
+    }
+    const st = lstatIfExists(cfgPath);
+    if (st) {
+      if (!st.isFile()) {
+        throw new Error(`${cfgPath} must be a regular file`);
+      }
+      const raw = readFileSync(cfgPath, "utf8");
+      return {
+        config: parseRepoConfig(raw, cfgPath),
+        rawHash: sha256(raw),
+        exists: true,
+        source: "repo",
+        path: cfgPath,
+      };
+    }
   }
-  const st = lstatIfExists(cfgPath);
-  if (!st) return missing;
-  if (!st.isFile()) {
-    throw new Error(`${cfgPath} must be a regular file`);
+
+  // Fallback: per-repo external config in ~/.config/jigu/repos/<owner>__<repo>.json (keeps OSS repos clean).
+  const reposDir = join(configRoot(), "repos");
+  const reposDirSt = lstatIfExists(reposDir);
+  if (reposDirSt && reposDirSt.isDirectory()) {
+    for (const slug of repoExternalSlugs(top)) {
+      const extPath = join(reposDir, `${slug}.json`);
+      const extSt = lstatIfExists(extPath);
+      if (!extSt) continue;
+      if (!extSt.isFile()) {
+        throw new Error(`${extPath} must be a regular file`);
+      }
+      const raw = readFileSync(extPath, "utf8");
+      return {
+        config: parseRepoConfig(raw, extPath),
+        rawHash: sha256(raw),
+        exists: true,
+        source: "external",
+        path: extPath,
+      };
+    }
   }
-  const raw = readFileSync(cfgPath, "utf8");
-  return { config: parseRepoConfig(raw, cfgPath), rawHash: sha256(raw), exists: true };
+  return missing;
 }
 
 export type BaseRepoConfig =
@@ -90,11 +134,11 @@ function normExitCodes(codes?: number[]): string {
 
 export function detectGatesConfigWeakening(
   base: BaseRepoConfig,
-  worktree: { config: RepoGatesConfig; exists: boolean },
+  worktree: { config: RepoGatesConfig; exists: boolean; source?: "repo" | "external" | "none" },
 ): string[] {
   if (base.status === "missing") return [];
   if (base.status === "invalid") return [`base_config_invalid:${base.reason}`];
-  if (!worktree.exists) return ["gates_config_deleted"];
+  if (!worktree.exists || worktree.source === "external") return ["gates_config_deleted"];
   const b = base.config;
   const w = worktree.config;
   const out: string[] = [];

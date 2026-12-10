@@ -22,11 +22,20 @@ export function cmdStatus(cwd: string, opts: StatusOptions): number {
   }
   const branch = currentBranch(top);
   const legacyWfConfig = existsSync(join(top, ".wf", "gates.json"));
-  let configInfo: { exists: boolean; gateNames: string[]; addonCount: number; error: string | null };
+  let configInfo: {
+    exists: boolean;
+    source: "repo" | "external" | "none";
+    path: string | null;
+    gateNames: string[];
+    addonCount: number;
+    error: string | null;
+  };
   try {
     const loaded = loadRepoConfig(top);
     configInfo = {
       exists: loaded.exists,
+      source: loaded.source,
+      path: loaded.path,
       gateNames: (loaded.config.default_gates ?? []).map((g) => g.name),
       addonCount: (loaded.config.path_addons ?? []).length,
       error: null,
@@ -34,6 +43,8 @@ export function cmdStatus(cwd: string, opts: StatusOptions): number {
   } catch (err) {
     configInfo = {
       exists: true,
+      source: "none",
+      path: null,
       gateNames: [],
       addonCount: 0,
       error: err instanceof Error ? err.message : String(err),
@@ -82,12 +93,15 @@ export function cmdStatus(cwd: string, opts: StatusOptions): number {
       ]
         .filter(Boolean)
         .join(" ");
+      const sourceTag = configInfo.source === "external" ? "external, " : "";
       if (!run || run.status === "LANDED" || run.status === "ABORTED") {
-        console.log(`jigu: configured (gates=${gateSummary}) | branch=${branch} no active run | next: ${next}`);
+        console.log(
+          `jigu: configured (${sourceTag}gates=${gateSummary}) | branch=${branch} no active run | next: ${next}`,
+        );
         return 0;
       }
       console.log(
-        `jigu: configured (gates=${gateSummary}) | run=${run.run_id} status=${run.status} retries=${run.retry_count}/${run.max_retries} | next: ${next}`,
+        `jigu: configured (${sourceTag}gates=${gateSummary}) | run=${run.run_id} status=${run.status} retries=${run.retry_count}/${run.max_retries} | next: ${next}`,
       );
       return 0;
     }
@@ -114,6 +128,8 @@ export function cmdStatus(cwd: string, opts: StatusOptions): number {
     const out = {
       found: true,
       configured: configInfo.exists,
+      config_source: configInfo.source,
+      config_path: configInfo.path,
       legacy_wf_config: legacyWfConfig,
       run,
       stale_owner_detected: staleOwner,

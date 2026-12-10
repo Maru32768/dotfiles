@@ -18,7 +18,7 @@ function runJigu(
 ): { rc: number; stdout: string; stderr: string } {
   const res = spawnSync(process.execPath, [JIGU_ENTRY, ...args], {
     cwd,
-    env: { ...process.env, JIGU_STATE_DIR: stateDir, ...extraEnv },
+    env: { ...process.env, JIGU_STATE_DIR: stateDir, JIGU_CONFIG_DIR: join(stateDir, "..", "config"), ...extraEnv },
     encoding: "utf8",
   });
   return { rc: res.status ?? -1, stdout: (res.stdout ?? "").trim(), stderr: (res.stderr ?? "").trim() };

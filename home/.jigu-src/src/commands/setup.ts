@@ -1,9 +1,11 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { git, repoTop } from "../git.ts";
+import { dirname, join, resolve } from "node:path";
+import { configRoot } from "../gates.ts";
+import { git, repoExternalSlugs, repoTop } from "../git.ts";
 import type { RepoGatesConfig } from "../types.ts";
 
 export interface SetupOptions {
+  external: boolean;
   installHook: boolean;
   force: boolean;
   asJson: boolean;
@@ -180,8 +182,8 @@ function installLocalPrePushHook(top: string): {
 
 export function cmdSetup(cwd: string, opts: SetupOptions): number {
   const top = repoTop(cwd);
-  const jiguDir = join(top, ".jigu");
-  const cfgPath = join(jiguDir, "gates.json");
+  const slug = repoExternalSlugs(top)[0] ?? "repo";
+  const cfgPath = opts.external ? join(configRoot(), "repos", `${slug}.json`) : join(top, ".jigu", "gates.json");
 
   let configStatus: "created" | "exists" | "todo_created" = "exists";
   let signals: string[] = [];
@@ -191,8 +193,16 @@ export function cmdSetup(cwd: string, opts: SetupOptions): number {
     const res = detectRepoConfig(top);
     detected = res.detected;
     signals = res.signals;
-    mkdirSync(jiguDir, { recursive: true });
-    writeFileSync(cfgPath, `${JSON.stringify(res.config, null, 2)}\n`, "utf8");
+    const cfgToWrite: RepoGatesConfig = opts.external
+      ? {
+          ...res.config,
+          protected_acceptance_tests: (res.config.protected_acceptance_tests ?? []).filter(
+            (p) => p !== ".jigu/gates.json",
+          ),
+        }
+      : res.config;
+    mkdirSync(dirname(cfgPath), { recursive: true });
+    writeFileSync(cfgPath, `${JSON.stringify(cfgToWrite, null, 2)}\n`, "utf8");
     configStatus = detected ? "created" : "todo_created";
   }
 

@@ -121,7 +121,7 @@ function runGuardInner(cwd: string, opts: GuardOptions): number {
       try {
         return loadRepoConfig(top);
       } catch {
-        return { config: {}, rawHash: "none", exists: true };
+        return { config: {}, rawHash: "none", exists: true, source: "none" as const, path: null };
       }
     })();
 
@@ -298,13 +298,19 @@ function runGuardInner(cwd: string, opts: GuardOptions): number {
           const worktreeForCheck =
             commitCfg.status === "ok" ? { config: commitCfg.config, exists: true } : { config: {}, exists: false };
           const weakenings = detectGatesConfigWeakening(baseCfgAtMb, worktreeForCheck);
+          const effectiveCfg =
+            commitCfg.status === "ok"
+              ? commitCfg.config
+              : worktreeCfg.source === "external"
+                ? worktreeCfg.config
+                : null;
           if (weakenings.length > 0) {
             blockReason = `unverified_gates_config_weakening:${weakenings.join(",")}`;
             nextCmd = `jigu init --base ${mb.slice(0, 8)} && jigu gate --approve-acceptance-change`;
-          } else if (commitCfg.status === "ok") {
+          } else if (effectiveCfg) {
             const diffFiles = changedFilesBetween(top, mb, upd.localSha);
             const passedNames = new Set(verified.passedGates);
-            const missingAddons = (commitCfg.config.path_addons ?? [])
+            const missingAddons = (effectiveCfg.path_addons ?? [])
               .filter((addon) => diffFiles.some((f) => matchesAny(f, addon.patterns)) && !passedNames.has(addon.name))
               .map((a) => a.name);
             if (missingAddons.length > 0) {
