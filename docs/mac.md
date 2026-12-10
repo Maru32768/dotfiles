@@ -47,7 +47,15 @@ chezmoiのデータの`work`は仕事のPCかどうかを表す真偽値。仕�
 DOTFILES_WORK=1 chezmoi init && chezmoi apply
 ```
 
-仕事のPCにだけ、PR運用の指示(`~/.claude/rules/pr.md`)を置く(`docs/claude.md`)。
+仕事のPCにだけ、PR運用の指示(`~/.claude/rules/pr.md`)を置く(`docs/claude.md`)。また、`work = true`の環境では業務情報の誤流出を防ぐため、次の境界を適用する。
+
+- `~/.config/dotfiles/scope`に`work`を書き出し、グローバル`pre-push`フック(`~/.config/git/hooks/pre-push`)が`Maru32768`宛てと`no_push`宛てのpushをfail-closedで遮断する。
+- `provision/setup-credentials.sh`は`~/dotfiles`の`remote.origin.pushurl`を`no_push`に設定する(既存の`work = true`端末では1回だけ`git -C ~/dotfiles remote set-url --push origin no_push`を実行する)。
+- `.chezmoiignore`で個人リポ前提の`knowledge-capture`と`frontier-watch`を除外する(`chezmoi`は後から除外した既存ファイルを消さないため、適用済みの業務PCでは`rm -rf ~/.agents/skills/{knowledge-capture,frontier-watch} ~/.claude/skills/{knowledge-capture,frontier-watch}`を手で実行し、`doctor.sh`で確認する)。
+- 外部APIへコード片を送るDecision Model Linter(`jev-lint`)は`work = true`環境では使用しない。
+- **今後の資格情報引き締めの選択肢**: 現在は上記の`pushurl=no_push`+グローバル`pre-push`フックの中間構成としている。後からさらに資格情報レベルで引き締めるときは、次のどちらかへ移行する。
+  - 業務PCから`dotfiles`へpushしない運用にする場合: 個人GitHub用のアカウントSSH鍵(`~/.ssh/github`)を外し、`~/dotfiles`を無認証HTTPSの読取専用にする。
+  - 業務PCからも`dotfiles`だけpushしたい場合: アカウントSSH鍵(`~/.ssh/github`)を外し、`Maru32768/dotfiles`単体に権限を絞ったDeploy Key(次点でFine-grained PAT)へ移行する。
 
 ## 署名鍵
 

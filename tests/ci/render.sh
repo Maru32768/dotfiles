@@ -391,12 +391,18 @@ equals "mac では、設定に残った host も読まない" "$(data_of darwin-
 # work は mac に限らず、どの host でも同じに読む。Windows と WSL は bootstrap.ps1 と user.sh が
 # DOTFILES_PROFILE だけを付けて init し直すので、設定に残ることが work を保つ唯一の経路になる
 equals "linux-main と windows-main: work の既定は false" "$(data_of linux-main '.work | tojson') $(data_of windows-main '.work | tojson')" "false false"
+equals "linux-main / windows-main / darwin-main: scopeはpersonal" "$(cat "$work/linux-main/home/.config/dotfiles/scope") $(cat "$work/windows-main/home/.config/dotfiles/scope") $(cat "$work/darwin-main/home/.config/dotfiles/scope")" "personal personal personal"
+equals "darwin-work: scopeはwork" "$(cat "$work/darwin-work/home/.config/dotfiles/scope")" "work"
+blocked "darwin-work: knowledge-captureとfrontier-watchを.agents/skillsに置かない" '[ -e "$work/darwin-work/home/.agents/skills/knowledge-capture" ] || [ -e "$work/darwin-work/home/.agents/skills/frontier-watch" ]'
+blocked "darwin-work: knowledge-captureとfrontier-watchを.claude/skillsに置かない" '[ -e "$work/darwin-work/home/.claude/skills/knowledge-capture" ] || [ -e "$work/darwin-work/home/.claude/skills/frontier-watch" ]'
+check "linux-main: 私用ではknowledge-captureとfrontier-watchを置く" '[ -f "$work/linux-main/home/.agents/skills/knowledge-capture/SKILL.md" ] && [ -f "$work/linux-main/home/.agents/skills/frontier-watch/SKILL.md" ]'
 for entry in linux-work-wsl:wsl linux-work-desktop:desktop windows-work:; do
   name="${entry%%:*}"
   mkdir -p "$work/$name/home" "$work/$name/fakehome"
   DOTFILES_HOST="${entry#*:}" DOTFILES_WORK=1 init_of "$name" >/dev/null 2>&1
   equals "$name: DOTFILES_WORK=1 で work が true" "$(data_of "$name" '.work | tojson')" true
   check "$name: PR運用の指示を置く" 'cm "$name" cat "$work/$name/home/.claude/rules/pr.md" | grep -qF -- "--assignee @me"'
+  equals "$name: scopeはwork" "$(cm "$name" cat "$work/$name/home/.config/dotfiles/scope")" "work"
   check "$name: 環境変数なしで init し直せる" 'init_of "$name"'
   equals "$name: 環境変数なしで init し直しても work が残る" "$(data_of "$name" '.work | tojson')" true
   DOTFILES_WORK=0 init_of "$name" >/dev/null 2>&1

@@ -1,11 +1,86 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Read stdin once into a temp file so both jigu and any repo-local pre-push hook receive full input
-# without triggering SIGPIPE under pipefail.
+# Read stdin once into a temp file so all checks and chained hooks receive full ref update lines.
 tmp_in="$(mktemp)"
 trap 'rm -f "$tmp_in"' EXIT
 cat > "$tmp_in"
+
+# Fail-closed work-PC boundary guard: only an explicit "personal" scope file allows pushing to personal GitHub remotes.
+scope_file="${DOTFILES_SCOPE_FILE:-$HOME/.config/dotfiles/scope}"
+scope="work"
+if [ -f "$scope_file" ]; then
+  raw_scope="$(tr -d '[:space:]' < "$scope_file")"
+  if [ "$raw_scope" = "personal" ]; then
+    scope="personal"
+  fi
+fi
+
+remote_name="${1:-origin}"
+remote_url="${2:-}"
+
+# Prefer the exact destination URL git passes in $2 (handles remotes with multiple push URLs); fall back to all push URLs.
+urls_to_check=()
+if [ -n "$remote_url" ]; then
+  urls_to_check+=("$remote_url")
+else
+  while IFS= read -r u; do
+    [ -n "$u" ] && urls_to_check+=("$u")
+  done < <(git remote get-url --push --all "$remote_name" 2>/dev/null || true)
+fi
+
+is_harness_ledger=0
+for url in "${urls_to_check[@]}"; do
+  lower_url="$(printf '%s' "$url" | tr '[:upper:]' '[:lower:]')"
+  if [ "$lower_url" = "no_push" ]; then
+    echo "blocked: pushurl is disabled (no_push)" >&2
+    exit 1
+  fi
+  if [ "$scope" != "personal" ] && [[ "$lower_url" =~ github\.com[:/]maru32768/ ]]; then
+    echo "blocked: non-personal scope (${scope}) cannot push to personal remote (${url})" >&2
+    exit 1
+  fi
+  if [[ "$lower_url" =~ maru32768/harness-ledger(\.git)?$ ]]; then
+    is_harness_ledger=1
+  fi
+done
+
+# Prevent work-scoped records from ever entering the personal harness-ledger repository, including intermediate commits.
+if [ "$is_harness_ledger" -eq 1 ]; then
+  if [ "$scope" != "personal" ]; then
+    echo "blocked: non-personal scope (${scope}) cannot push to harness-ledger" >&2
+    exit 1
+  fi
+  top="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+  if [ -n "$top" ]; then
+    zero_sha="0000000000000000000000000000000000000000"
+    checked_refs=0
+    while read -r _local_ref local_sha _remote_ref remote_sha; do
+      [ -z "${local_sha:-}" ] && continue
+      [ "$local_sha" = "$zero_sha" ] && continue
+      checked_refs=1
+      if [ -n "${remote_sha:-}" ] && [ "$remote_sha" != "$zero_sha" ] && git -C "$top" cat-file -e "${remote_sha}^{commit}" 2>/dev/null; then
+        rev_range=("${remote_sha}..${local_sha}")
+      else
+        rev_range=("$local_sha" "--not" "--remotes")
+      fi
+      while IFS= read -r commit_sha; do
+        [ -z "$commit_sha" ] && continue
+        if git -C "$top" grep -qE '"scope"[[:space:]]*:[[:space:]]*"work"' "$commit_sha" -- '*.jsonl' 2>/dev/null; then
+          echo "blocked: harness-ledger commit ${commit_sha} contains work-scoped finding records" >&2
+          exit 1
+        fi
+      done < <(git -C "$top" rev-list "${rev_range[@]}" 2>/dev/null || true)
+    done < "$tmp_in"
+    if [ "$checked_refs" -eq 0 ]; then
+      if git -C "$top" grep -qE '"scope"[[:space:]]*:[[:space:]]*"work"' HEAD -- '*.jsonl' 2>/dev/null ||
+         git -C "$top" grep -qE '"scope"[[:space:]]*:[[:space:]]*"work"' -- '*.jsonl' 2>/dev/null; then
+        echo "blocked: harness-ledger contains work-scoped finding records" >&2
+        exit 1
+      fi
+    fi
+  fi
+fi
 
 jigu_bin=""
 if command -v jigu >/dev/null 2>&1; then

@@ -5,7 +5,7 @@
 {{- if $current -}}
 {{-   $lines = splitList "\n" $current -}}
 {{- end -}}
-{{- range list "**/.claude/settings.local.json" "mise.lock" ".mise/" -}}
+{{- range list "**/.claude/settings.local.json" "mise.lock" ".mise/" ".audit/" "CLAUDE-SECURITY-*/" ".yomiyasu/" "review-request.md" -}}
 {{-   if not (has . $lines) -}}
 {{-     $lines = append $lines . -}}
 {{-   end -}}

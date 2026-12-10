@@ -21,6 +21,7 @@ GPG_FPR="7AF93B4735CF2AAC930EF5CD78324D99D34D3111"
 failures=0
 # wsl、desktop (WSL ではない PC)、mac。desktop と mac は PC ごとの署名鍵を使う (docs/desktop.md、docs/mac.md)
 host="$(chezmoi data --format json 2>/dev/null | jq -r '.host // "wsl"')"
+work_pc="$(chezmoi data --format json 2>/dev/null | jq -r '.work // false')"
 # --global だけでは ~/.gitconfig.local を読まないので、そこで変えた値も見る
 signing_key="$(git config --global --includes user.signingkey || true)"
 
@@ -93,7 +94,13 @@ check ".ssh が実ディレクトリ" '[ -d ~/.ssh ] && [ ! -L ~/.ssh ]'
 check ".ssh の権限が 700" '[ -n "$(find ~/.ssh -maxdepth 0 -perm 700)" ]'
 check ".gnupg の権限が 700" '[ -n "$(find ~/.gnupg -maxdepth 0 -perm 700)" ]'
 check "コミット署名が有効" '[ "$(git config --global --includes commit.gpgsign)" = true ]'
-check "グローバルGitフックが設定されている" '[ "$(git config --global --includes core.hooksPath)" = "~/.config/git/hooks" ] && [ -x ~/.config/git/hooks/pre-push ]'
+check "グローバルGitフックが設定されている" '[ "$(git config --global --includes core.hooksPath)" = "~/.config/git/hooks" ] && [ -x ~/.config/git/hooks/pre-push ] && [ -x ~/.config/git/hooks/pre-commit ]'
+if [ "$work_pc" = true ]; then
+  check "work: scopeがworkになっている" '[ "$(tr -d "[:space:]" < ~/.config/dotfiles/scope 2>/dev/null)" = "work" ]'
+  check "work: knowledge-captureとfrontier-watchが置かれていない" '[ ! -e ~/.agents/skills/knowledge-capture ] && [ ! -e ~/.claude/skills/knowledge-capture ] && [ ! -e ~/.agents/skills/frontier-watch ] && [ ! -e ~/.claude/skills/frontier-watch ]'
+  check "work: dotfilesのpushurlがno_pushになっている" '[ "$(git -C "$HOME/dotfiles" remote get-url --push origin 2>/dev/null)" = "no_push" ]'
+  check "work: 個人用リポ(marulabs-knowledge/harness-ledger)が置かれていない" '[ ! -e "$HOME/work/blog/marulabs-knowledge" ] && [ ! -e "$HOME/.local/state/harness/.git" ] && [ ! -e "$HOME/.local/state/harness-work/.git" ]'
+fi
 check "jiguが~/.local/bin/jiguに解決される" '[ "$(command -v jigu)" = "$HOME/.local/bin/jigu" ] && [ -f "$HOME/.local/bin/jigu.mjs" ]'
 if [ "$host" = mac ]; then
   # JetBrains IDE が書いたものも含め、gpg-agent.conf が指す pinentry が実行できる

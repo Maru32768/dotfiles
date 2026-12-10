@@ -173,6 +173,28 @@ Check "pwsh uses Go $expectedGo" {
     (& pwsh -NoLogo -Command 'go version') -match [regex]::Escape("go$expectedGo")
 }
 
+$chezmoiData = (& chezmoi data --format json 2>$null | Out-String) | ConvertFrom-Json
+if ($chezmoiData.work -eq $true) {
+    $scopePath = Join-Path $HOME '.config\dotfiles\scope'
+    Check 'work: scope is work' {
+        (Test-Path -LiteralPath $scopePath) -and ((Get-Content -Raw -LiteralPath $scopePath).Trim() -eq 'work')
+    }
+    Check 'work: knowledge-capture and frontier-watch excluded' {
+        -not (Test-Path -LiteralPath (Join-Path $HOME '.agents\skills\knowledge-capture')) -and
+        -not (Test-Path -LiteralPath (Join-Path $HOME '.claude\skills\knowledge-capture')) -and
+        -not (Test-Path -LiteralPath (Join-Path $HOME '.agents\skills\frontier-watch')) -and
+        -not (Test-Path -LiteralPath (Join-Path $HOME '.claude\skills\frontier-watch'))
+    }
+    Check 'work: dotfiles pushurl is no_push' {
+        ((& git -C (Join-Path $HOME 'dotfiles') remote get-url --push origin 2>$null | Out-String).Trim()) -eq 'no_push'
+    }
+    Check 'work: personal repos absent' {
+        -not (Test-Path -LiteralPath (Join-Path $HOME 'work\blog\marulabs-knowledge')) -and
+        -not (Test-Path -LiteralPath (Join-Path $HOME '.local\state\harness\.git')) -and
+        -not (Test-Path -LiteralPath (Join-Path $HOME '.local\state\harness-work\.git'))
+    }
+}
+
 # A scheduled restore test has nobody watching it, so its result is reported here.
 $restoreResult = Join-Path $env:LOCALAPPDATA 'dotfiles-lab\restore-test.json'
 if (Test-Path -LiteralPath $restoreResult) {

@@ -112,6 +112,7 @@ hasnt "mac: SSH_AUTH_SOCK を gpg-agent に向けない" "SOCK=/fake/gpg-agent.s
 has "mac: 作った鍵の公開鍵を表示する" "gpg|--armor --export 89ABCDEF89ABCDEF|"
 has "mac: GitHub への接続を確かめ、初めてのときはホストの鍵を受け入れる" "ssh|-o BatchMode=yes -o StrictHostKeyChecking=accept-new -T git@github.com|"
 has "mac: GitHub に接続できたら、dotfiles の取得先を SSH にする" "git|-C $work/mac-home/dotfiles remote set-url origin git@github.com:Maru32768/dotfiles.git|"
+hasnt "mac: 私用ではpushurlをno_pushにしない" "remote set-url --push origin no_push"
 
 # 公開鍵を GitHub に登録してから、もう一度動かす (docs/mac.md)。鍵も SSH キーも作り直さない
 scenario mac-rerun mac home=mac signing_key=89ABCDEF89ABCDEF gpg_list=0 agent="256 SHA256:FAKEFP Maru32768 (mac) (ED25519)"
@@ -145,6 +146,7 @@ if grep -qxF "ssh-ed25519 AAAA Maru32768 (mac)" "$work/mac-unregistered.out"; th
 scenario mac-work mac work=true
 has "mac (work): uid は名前 (work-mac) とメールアドレス" "gpg|--status-fd 1 --quick-generate-key Maru32768 (work-mac) <maru32768@gmail.com> ed25519 sign never|"
 has "mac (work): SSH キーのコメントは名前 (work-mac)" "ssh-keygen|-t ed25519 -f $work/mac-work-home/.ssh/github -C Maru32768 (work-mac)|"
+has "mac (work): dotfilesのpushurlをno_pushにする" "git|-C $work/mac-work-home/dotfiles remote set-url --push origin no_push|"
 
 scenario desktop desktop
 has "desktop: uid にホスト名を入れる" "gpg|--status-fd 1 --quick-generate-key Maru32768 (secret-host) <maru32768@gmail.com> ed25519 sign never|"
@@ -156,6 +158,7 @@ has "desktop: SSH キーを gpg-agent に入れる" "ssh-add|$work/desktop-home/
 
 scenario desktop-work desktop work=true
 has "desktop (work): 仕事の PC でも暗号化の副鍵を作る" "gpg|--quick-add-key 0123456789ABCDEF0123456789ABCDEF89ABCDEF cv25519 encr never|"
+has "desktop (work): dotfilesのpushurlをno_pushにする" "git|-C $work/desktop-work-home/dotfiles remote set-url --push origin no_push|"
 
 scenario wsl wsl gpg_list=0
 hasnt "wsl: 鍵を作らない" "--quick-generate-key"

@@ -76,7 +76,8 @@ claude plugin marketplace remove <マーケットプレイス>
 | `pstack.md` | pstackプラグイン無効時の`pstack:*`サブエージェント読み替えと`no-comments`の運用ガード | Claude Codeを使う全環境(`agent`以外) |
 
 - `work`が無い設定(`work`ができる前に`chezmoi init`した機械の設定)では、`false`として扱う。
-- `work`を`false`に戻しても、すでに置いた`pr.md`は消えない。chezmoiは無視するようになったファイルを消さないため。
+- `work`が`true`の環境では、個人リポへ書き込む`knowledge-capture`と`frontier-watch`を`.chezmoiignore`で配布除外し、`~/.config/dotfiles/scope`に`work`を書き出す(`docs/mac.md`)。
+- `work`を`false`に戻しても、すでに置いた`pr.md`は消えない。同様に、既存の`work`端末へ新しく除外を足しても配置済みのスキルは消えない(`chezmoi`は無視するようになったファイルを消さないため)。`doctor.sh`が残留を検査する。
 - `tests/ci/render.sh`は、指示(`CLAUDE.md`と`rules/`)にPLaMo、`op-run`、PR運用が出るかを環境ごとに確かめる。`CLAUDE.md`がどの環境でも同じことと、`work`が無い設定で適用できることも確かめる。
 
 ## compact

@@ -58,6 +58,15 @@ OneDrive/**
 {{ end }}
 {{ if not (get . "work" | default false) }}
 .claude/rules/pr.md
+{{ else }}
+.agents/skills/knowledge-capture
+.agents/skills/knowledge-capture/**
+.claude/skills/knowledge-capture
+.claude/skills/knowledge-capture/**
+.agents/skills/frontier-watch
+.agents/skills/frontier-watch/**
+.claude/skills/frontier-watch
+.claude/skills/frontier-watch/**
 {{ end }}
 {{ if eq .profile "agent" }}
 .ssh
@@ -80,6 +89,8 @@ OneDrive/**
 .local/state/**
 .config/environment.d
 .config/environment.d/**
+.config/dotfiles
+.config/dotfiles/**
 .config/git/hooks
 .config/git/hooks/**
 .config/jigu

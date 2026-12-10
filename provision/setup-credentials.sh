@@ -16,6 +16,7 @@ GPG_TTY="$(tty)" && export GPG_TTY
 export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"
 data="$(cd "$HOME" && chezmoi data --format json)"
 host="$(jq -r '.host // "wsl"' <<<"$data")"
+work="$(jq -r '.work // false' <<<"$data")"
 
 if [ "$host" = mac ]; then
   # 鍵の uid は GitHub で公開され、仕事の PC のホスト名は社内の名前のことがあるので、ホスト名を入れない
@@ -87,4 +88,8 @@ if [[ "$ssh_output" == *"successfully authenticated"* ]]; then
 else
   echo "==> 次の公開鍵を https://github.com/settings/ssh/new に登録して、もう一度実行してください"
   cat "$SSH_KEY.pub"
+fi
+
+if [ "$work" = true ]; then
+  git -C "$HOME/dotfiles" remote set-url --push origin no_push 2>/dev/null || true
 fi
