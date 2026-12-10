@@ -1,6 +1,7 @@
 import { parseArgs } from "node:util";
 import { cmdCheck } from "./commands/check.ts";
 import { cmdDoctor } from "./commands/doctor.ts";
+import { cmdFinding } from "./commands/finding.ts";
 import { cmdFriction } from "./commands/friction.ts";
 import { cmdGate } from "./commands/gate.ts";
 import { cmdGuard, type GuardAction } from "./commands/guard.ts";
@@ -13,7 +14,7 @@ import { cmdStatus } from "./commands/status.ts";
 import { JiguExitError } from "./errors.ts";
 
 const USAGE = [
-  "Usage: jigu <init|gate|check|guard|check-push|status|state|skip|setup|doctor|friction|report> [options]",
+  "Usage: jigu <init|gate|check|guard|check-push|status|state|skip|setup|doctor|friction|finding|report> [options]",
   "  jigu init       [--run-id <id>] [--stack <id>] [--base <sha>] [--spec <file>] [--risk low|medium|high] [--max-retries <n>] [--cmd name=cmd] [--approve-acceptance-change] [--json]",
   "  jigu gate       [--run-id <id>] [--base <sha>] [--spec <file>] [--cmd name=cmd] [--approve-acceptance-change] [--json]",
   "  jigu check      [--run-id <id>] [--base <sha>] [--spec <file>] [--cmd name=cmd] [--json]",
@@ -25,6 +26,7 @@ const USAGE = [
   "  jigu setup      [--external] [--install-hook] [--force] [--json]",
   "  jigu doctor     [--json]",
   "  jigu friction   <run_id> <kind> <note>",
+  "  jigu finding    <add|list|triage> [options]",
   "  jigu report     [--since <days>] [--json]",
 ].join("\n");
 
@@ -248,6 +250,9 @@ function main(): number {
         strict: true,
       });
       return cmdFriction(positionals);
+    }
+    case "finding": {
+      return cmdFinding(cwd, rest);
     }
     case "report": {
       const { values } = parseArgs({

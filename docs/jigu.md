@@ -157,7 +157,7 @@ stateDiagram-v2
 | `src/errors.ts` | 終了コードとJSONの中身を持つ例外(`JiguExitError`) |
 | `src/reconcile.ts` | `origin/HEAD`反映済みの自動`LANDED`遷移と`next`コマンド計算 |
 | `src/state-machine.ts` | 許可遷移表、PID生存確認、承認の範囲の確認、連続`ENV_BLOCKED`集計 |
-| `src/commands/*.ts` | 11サブコマンド(`init`/`gate`/`check`/`guard`/`status`/`state`/`skip`/`setup`/`doctor`/`friction`/`report`)の実装 |
+| `src/commands/*.ts` | 12サブコマンド(`init`/`gate`/`check`/`guard`/`status`/`state`/`skip`/`setup`/`doctor`/`friction`/`finding`/`report`)の実装 |
 | `src/cli.ts` | `node:util`の`parseArgs({ strict: true })`による引数解析とディスパッチ |
 | `test/*.test.ts` | ユニットテスト(`gates.test.ts`)、E1障害注入テスト(`jigu.test.ts`)、関所･セットアップ･Windowsランチャーテスト(`guard.test.ts`) |
 
@@ -264,6 +264,7 @@ jigu report --since 30
 | `setup` | `jigu setup [--external] [--install-hook] [--force] [--json]`<br/>リポジトリのビルド設定から`.jigu/gates.json`の雛形を作る(`--external`で`~/.config/jigu/repos/<slug>.json`へ出力、判別不能時はTODO雛形を作って`1`)。`--install-hook`でリポジトリローカルの`core.hooksPath`の`pre-push`に挿入する |
 | `doctor` | `jigu doctor [--json]`<br/>Node 26+、`jigu`のPATH解決、Windowsランチャーの終了コード伝播、SQLite DB、Git `pre-push`フック、`.jigu/gates.json`の妥当性を診断する |
 | `friction` | `jigu friction <run_id> <kind> <note>`<br/>着地後欠陥や仕様逆戻りなど、ゲート外の摩擦イベントを手動記録する |
+| `finding` | `jigu finding <add\|list\|triage> [options]`<br/>レビューで裏取りした`must`/`should`(および人間採択の`refactor`)の構造化指摘を`zod`検証して追記専用JSONLへ記録･一覧･昇格トリガー判定する。ネットワーク機能を持たず、`scope=personal`は`~/.local/state/harness/findings/<repo>.<host>.jsonl`、`scope=work`は`~/.local/state/harness-work/`へ分離する(`scope=work`ではGit作業ツリー配下への書き込みを拒否) |
 | `report` | `jigu report [--since <days>] [--json]`<br/>指定日数(既定30日)の状態別ラン数、ゲート別結果集計、関所統計(`guard_stats`･`gated_push_rate`)、直近50件の摩擦イベントをJSONで出力する |
 
 ## 終了コードと結果分類
