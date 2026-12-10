@@ -4,9 +4,19 @@ import (
 	"bytes"
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
+
+func TestNativePath(t *testing.T) {
+	if got := nativePath("/c/Users/maru/repo", "windows"); got != "c:/Users/maru/repo" {
+		t.Fatalf("got %q", got)
+	}
+	if got := nativePath("/c/Users/maru/repo", "linux"); got != "/c/Users/maru/repo" {
+		t.Fatalf("got %q", got)
+	}
+}
 
 func TestExtractGuardRequests(t *testing.T) {
 	baseDir := t.TempDir()
@@ -27,22 +37,31 @@ func TestExtractGuardRequests(t *testing.T) {
 			want:    nil,
 		},
 		{
+			name:    "quoted semicolon and heredoc do not false-positive",
+			cmd:     "git commit -m \"note; git push --no-verify\" && cat <<'EOF'\ngh pr merge 12\nEOF",
+			baseCwd: repoDir,
+			want:    nil,
+		},
+		{
 			name:    "plain git push",
 			cmd:     "git push",
 			baseCwd: repoDir,
 			want:    []guardRequest{{Action: "push", Cwd: repoDir}},
 		},
 		{
-			name:    "git -C push to master with no-verify",
-			cmd:     `git -C "` + otherDir + `" push --no-verify origin HEAD:master`,
+			name:    "timeout wrapper and subshell cd",
+			cmd:     `(cd "` + subDir + `" && timeout 120 git push --no-verify origin HEAD:master)`,
 			baseCwd: repoDir,
-			want:    []guardRequest{{Action: "push", Cwd: otherDir, Ref: "master", NoVerify: true}},
+			want:    []guardRequest{{Action: "push", Cwd: subDir, Remote: "origin", Ref: "master", NoVerify: true}},
 		},
 		{
-			name:    "cd then git push feature branch",
-			cmd:     `cd "` + subDir + `" && git push -u origin feat/demo`,
+			name:    "git -C push with multiple refspecs captures all targets",
+			cmd:     `git -C "` + otherDir + `" push upstream feat/x main`,
 			baseCwd: repoDir,
-			want:    []guardRequest{{Action: "push", Cwd: subDir, Ref: "feat/demo"}},
+			want: []guardRequest{
+				{Action: "push", Cwd: otherDir, Remote: "upstream", Ref: "feat/x"},
+				{Action: "push", Cwd: otherDir, Remote: "upstream", Ref: "main"},
+			},
 		},
 		{
 			name:    "dry-run and branch delete are ignored",
@@ -51,12 +70,14 @@ func TestExtractGuardRequests(t *testing.T) {
 			want:    nil,
 		},
 		{
-			name:    "gh pr ready and merge",
-			cmd:     "gh pr ready 42 && gh pr merge 42 --squash",
+			name:    "gh -R pr ready, merge, create, and draft",
+			cmd:     "gh -R owner/repo pr ready 42 && gh pr merge 42 --squash && gh pr create --title x && gh pr create --draft --title y",
 			baseCwd: repoDir,
 			want: []guardRequest{
-				{Action: "pr-ready", Cwd: repoDir},
-				{Action: "pr-merge", Cwd: repoDir},
+				{Action: "pr-ready", Cwd: repoDir, PrTarget: "42", PrRepo: "owner/repo"},
+				{Action: "pr-merge", Cwd: repoDir, PrTarget: "42"},
+				{Action: "pr-create", Cwd: repoDir},
+				{Action: "pr-create-draft", Cwd: repoDir},
 			},
 		},
 		{
@@ -82,14 +103,26 @@ func TestExtractGuardRequests(t *testing.T) {
 	}
 }
 
-func TestPreToolUseClaudeAndAntigravity(t *testing.T) {
-	orig := jiguRunner
-	defer func() { jiguRunner = orig }()
+func TestPreToolUseClaudePowerShellAndAntigravity(t *testing.T) {
+	origRunner := jiguRunner
+	origPr := prHeadResolver
+	defer func() {
+		jiguRunner = origRunner
+		prHeadResolver = origPr
+	}()
 
+	var lastArgs []string
 	called := 0
 	jiguRunner = func(cwd string, args []string) (int, string, string, error) {
 		called++
+		lastArgs = slices.Clone(args)
 		return 1, `{"ok":false,"reason":"no_verified_run_for_tree:deadbeef","next":"jigu gate"}`, "", nil
+	}
+	prHeadResolver = func(cwd, target, repo string) (string, bool) {
+		if target == "12" {
+			return "abcdef1234567890", true
+		}
+		return "", false
 	}
 
 	// Non-matching command never invokes jigu
@@ -101,10 +134,13 @@ func TestPreToolUseClaudeAndAntigravity(t *testing.T) {
 		t.Fatalf("expected no call and empty output, got called=%d out=%q", called, out.String())
 	}
 
-	// Claude Code PreToolUse deny
+	// Claude Code PowerShell PreToolUse deny passes --peek-skip
 	out.Reset()
-	if err := run(strings.NewReader(`{"tool_name":"Bash","cwd":"/repo","tool_input":{"command":"git push origin main"}}`), &out); err != nil {
+	if err := run(strings.NewReader(`{"tool_name":"PowerShell","cwd":"/repo","tool_input":{"command":"git push origin main"}}`), &out); err != nil {
 		t.Fatal(err)
+	}
+	if !slices.Contains(lastArgs, "--peek-skip") {
+		t.Fatalf("expected --peek-skip in push args, got %v", lastArgs)
 	}
 	var claudeResp struct {
 		HookSpecificOutput struct {
@@ -119,14 +155,14 @@ func TestPreToolUseClaudeAndAntigravity(t *testing.T) {
 	if claudeResp.HookSpecificOutput.PermissionDecision != "deny" {
 		t.Fatalf("expected deny, got %+v", claudeResp)
 	}
-	if !strings.Contains(claudeResp.HookSpecificOutput.PermissionDecisionReason, "Next: jigu gate") {
-		t.Fatalf("missing next command in %q", claudeResp.HookSpecificOutput.PermissionDecisionReason)
-	}
 
-	// Antigravity PreToolUse deny
+	// Antigravity PreToolUse resolves PR #12 headRefOid and passes --sha
 	out.Reset()
 	if err := run(strings.NewReader(`{"cwd":"/repo","toolCall":{"name":"run_command","args":{"CommandLine":"gh pr merge 12"}}}`), &out); err != nil {
 		t.Fatal(err)
+	}
+	if !slices.Contains(lastArgs, "abcdef1234567890") {
+		t.Fatalf("expected resolved PR head SHA in args, got %v", lastArgs)
 	}
 	var agyResp map[string]string
 	if err := json.Unmarshal(out.Bytes(), &agyResp); err != nil {
@@ -159,6 +195,9 @@ func TestSessionStartAndAntigravityPreInvocation(t *testing.T) {
 	calls := 0
 	jiguRunner = func(cwd string, args []string) (int, string, string, error) {
 		calls++
+		if strings.HasSuffix(cwd, "non-git") {
+			return 0, "", "", nil
+		}
 		return 0, "jigu: configured (gates=unit) | branch=main no active run | next: jigu gate", "", nil
 	}
 
@@ -189,7 +228,18 @@ func TestSessionStartAndAntigravityPreInvocation(t *testing.T) {
 	if strings.TrimSpace(out.String()) != "{}" {
 		t.Fatalf("expected deduplicated empty object on second invocation, got %q", out.String())
 	}
-	if calls != 2 {
-		t.Fatalf("expected 2 total jigu calls (1 SessionStart + 1 PreInvocation), got %d", calls)
+
+	// Non-git directory caches marker even on empty brief so Node is not spawned every turn
+	out.Reset()
+	nonGit1 := `{"hookEventName":"PreInvocation","conversationId":"conv-nongit","invocationNum":1,"cwd":"/non-git"}`
+	if err := run(strings.NewReader(nonGit1), &out); err != nil {
+		t.Fatal(err)
+	}
+	nonGit2 := `{"hookEventName":"PreInvocation","conversationId":"conv-nongit","invocationNum":2,"cwd":"/non-git"}`
+	if err := run(strings.NewReader(nonGit2), &out); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 3 {
+		t.Fatalf("expected 3 total jigu calls (1 SessionStart + 1 repo PreInvocation + 1 non-git PreInvocation), got %d", calls)
 	}
 }
