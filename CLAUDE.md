@@ -7,7 +7,7 @@ Windows、WSL (Ubuntu 26.04)、WSL ではない Linux の PC、mac の設定と�
 ## コマンド
 
 ```bash
-bash tests/ci/static.sh                 # 環境を作らずにできる検査をすべて(shellcheck、フックのテスト、op-runのテスト、setup-credentialsのテスト、split-pdfのテスト、usage-logのテスト、split-pr-stackのテスト、review-loopの記録のテスト、docs-redesignのスクリプトのテスト、docs-overviewのスクリプトのテスト、update-skillsのテスト、不変条件、レンダリング、gitleaks、actionlint)
+bash tests/ci/static.sh                 # 環境を作らずにできる検査をすべて(shellcheck、フックのテスト、jiguのテスト、op-runのテスト、setup-credentialsのテスト、split-pdfのテスト、usage-logのテスト、split-pr-stackのテスト、review-loopの記録のテスト、docs-redesignのスクリプトのテスト、docs-overviewのスクリプトのテスト、update-skillsのテスト、不変条件、レンダリング、gitleaks、actionlint)
 bash tests/ci/invariants.sh             # 不変条件だけ
 bash tests/ci/render.sh                 # linux、Windows、mac の 6 通りの環境を描画して置かれるものを確かめる (スキルの取得でネットワークを使う)
 bash tests/ci/op-run-test.sh            # op-run (bash 版) のテスト
@@ -23,6 +23,8 @@ bash tests/ci/update-t3-code-test.sh    # update-t3-code.shのテスト(偽のcu
 cd home/.hooks-src/block-signing-bypass && go test ./...            # 署名回避防止フックのテスト
 cd home/.hooks-src/block-signing-bypass && go test -run 'TestName' ./...  # 1 つだけ
 cd home/.hooks-src/ja-style && go test ./...                        # 日本語の表記のフックのテスト
+cd home/.hooks-src/jigu-guard && go test ./...                      # jigu関所･状態注入フックのテスト
+cd home/.jigu-src && npm run check && npm run build                 # jiguの型検査･lint･テスト･ビルド
 bash tests/ci/container.sh main         # ubuntu:26.04 のコンテナで環境を作って確かめる。agent、research、desktop (WSL ではない PC) も可。数分かかり、数 GB をダウンロードする
 bash tests/doctor.sh                    # 今の環境の確認
 chezmoi diff && chezmoi apply           # ホームへの反映

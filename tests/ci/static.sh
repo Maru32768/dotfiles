@@ -28,7 +28,10 @@ repo_files() {
 }
 
 run_shellcheck() {
-  repo_files '*.sh' | xargs shellcheck -s bash
+  {
+    repo_files '*.sh'
+    repo_files 'home/dot_local/bin/executable_jigu' 'home/dot_config/git/hooks/*'
+  } | xargs shellcheck -s bash
 }
 
 run_go() {

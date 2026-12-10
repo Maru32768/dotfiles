@@ -14,6 +14,7 @@ Windows と WSL で同じ設定を使うため、共通部分を chezmoi で管�
 | `home/.hooks-src/block-signing-bypass/` | 署名の回避を止めるフック(Go) |
 | `home/.hooks-src/ja-style/` | 足した行の日本語の表記を検査するフック(Go) |
 | `home/.hooks-src/ensure-command-timeout/` | Antigravityの`run_command`に通知タイムアウトを補完するフック(Go) |
+| `home/.hooks-src/jigu-guard/` | `jigu`の着地前関所(`PreToolUse`)と状態注入(`SessionStart`･`PreInvocation`)を行うフック(Go) |
 | `home/run_onchange_after_20-build-hooks.*` | フックをテストしてビルドする (`.sh` と `.ps1`) |
 
 ## 反映

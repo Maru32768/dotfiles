@@ -29,3 +29,8 @@ cp dist/jigu.mjs "$dst.tmp"
 chmod 755 "$dst.tmp"
 mv -f "$dst.tmp" "$dst"
 rm -f "$HOME/.local/bin/wf.ts" "$HOME/.local/bin/wf.mjs" "$HOME/.local/bin/wf" "$HOME/.local/bin/wf.cmd"
+legacy_src={{ joinPath .chezmoi.sourceDir ".wf-src" | quote }}
+if [ -d "$legacy_src" ]; then
+  rm -rf "$legacy_src/node_modules" "$legacy_src/dist"
+  rmdir "$legacy_src" 2>/dev/null || true
+fi

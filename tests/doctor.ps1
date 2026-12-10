@@ -154,6 +154,16 @@ Check 'ja-style hook runs' {
     '{"tool_input":{"file_path":"/dev/null"},"tool_response":{"structuredPatch":[]}}' | & $GitBash -c $jaStyleCommand
     $LASTEXITCODE -eq 0
 }
+$jiguGuardBin = Join-Path $HOME '.agents\hooks\jigu-guard.exe'
+Check 'jigu-guard binary exists' { Test-Path -LiteralPath $jiguGuardBin }
+Check 'jigu-guard allows a normal command' {
+    $out = '{"tool_name":"Bash","tool_input":{"command":"git status"}}' | & $jiguGuardBin
+    ($LASTEXITCODE -eq 0) -and (-not $out)
+}
+Check 'jigu-guard allows a normal Antigravity command' {
+    $out = '{"toolCall":{"name":"run_command","args":{"CommandLine":"git status"}}}' | & $jiguGuardBin
+    ($LASTEXITCODE -eq 0) -and ($out -eq '{"decision":"allow"}')
+}
 
 $expectedGo = $locked['go']
 Check "Git Bash login shell uses Go $expectedGo" {

@@ -43,3 +43,11 @@ foreach ($attempt in 1..5) {
 foreach ($legacy in @('wf.ts', 'wf.mjs', 'wf', 'wf.cmd')) {
     Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $HOME (Join-Path '.local\bin' $legacy))
 }
+
+$legacySrc = {{ joinPath .chezmoi.sourceDir ".wf-src" | quote }}
+if (Test-Path -LiteralPath $legacySrc) {
+    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue (Join-Path $legacySrc 'node_modules'), (Join-Path $legacySrc 'dist')
+    if (-not (Get-ChildItem -LiteralPath $legacySrc -Force -ErrorAction SilentlyContinue)) {
+        Remove-Item -Force -ErrorAction SilentlyContinue $legacySrc
+    }
+}

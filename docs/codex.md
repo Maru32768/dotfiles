@@ -9,7 +9,7 @@ Linux(mainとagent)とmac(main)には、T3 Codeやreview-loopのcodex reviewに�
 | `home/.codex-config.toml` | 共通の設定(Windowsだけ) |
 | `home/dot_codex/modify_config.toml` | 共通の設定を`~/.codex/config.toml`へマージする(Windowsだけ) |
 | `home/dot_codex/AGENTS.md.tmpl` | `home/.agent-instructions.md`を`~/.codex/AGENTS.md`へ展開する(Windows･Linux･mac) |
-| `home/dot_codex/hooks.json.tmpl` | `SessionStart`での`usage-log collect`、コミット署名の回避を止めるフック(`~/.agents/hooks/block-signing-bypass`)、日本語の表記を検査するフック(`~/.agents/hooks/ja-style`)を登録する(`docs/claude.md`) |
+| `home/dot_codex/hooks.json.tmpl` | `SessionStart`での`usage-log collect`と`jigu-guard`状態注入、コミット署名の回避を止めるフック(`~/.agents/hooks/block-signing-bypass`)、着地前関所フック(`~/.agents/hooks/jigu-guard`)、日本語の表記を検査するフック(`~/.agents/hooks/ja-style`)を登録する(`docs/claude.md`) |
 
 `hooks.json`を初めて置いたときや書き換えたときは、Codex側で信頼(Trust)の確認が出ることがある。確認して許可すると有効になり、そのハッシュが`config.toml`の`hooks.state`に記録される。
 

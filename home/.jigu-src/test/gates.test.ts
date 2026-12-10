@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import test from "node:test";
 import { changedFilesSince } from "../src/git.ts";
 import {
@@ -270,4 +270,10 @@ test("U-8: runShellOrExec expands {base_sha} and {artifacts_dir} and executes np
 
   const npmRes = runShellOrExec(["npm", "--version"], tmpdir(), "/art", "abc123");
   assert.equal(npmRes.rc, 0, npmRes.stderr);
+});
+
+test("U-9: verification-harness templates/gates.json matches RepoGatesConfigSchema", () => {
+  const tplPath = resolve(import.meta.dirname, "../../dot_agents/skills/verification-harness/templates/gates.json");
+  const parsed = RepoGatesConfigSchema.safeParse(JSON.parse(readFileSync(tplPath, "utf8")));
+  assert.equal(parsed.success, true);
 });

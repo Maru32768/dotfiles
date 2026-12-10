@@ -106,7 +106,7 @@ actual_skills() { externals_of "$1" | grep -E '^\.(claude|agents)/skills/[^/]+/S
 # --- agent に置いてよいものは、ここに挙げたものだけ。足すときは隔離への影響を考える ---
 equals "linux-agent: 置かれるファイルが許可した一覧と一致" "$(files_of linux-agent)" \
   ".bash_profile .bashrc .config/git/ignore .config/mise/config.toml .config/mise/mise.lock .gitconfig .ideavimrc .tmux.conf"
-blocked "linux-agent: 署名の設定がない" 'grep -qE "signingkey|gpgsign" "$work/linux-agent/home/.gitconfig"'
+blocked "linux-agent: 署名やhooksPathの設定がない" 'grep -qE "signingkey|gpgsign|hooksPath" "$work/linux-agent/home/.gitconfig"'
 equals "linux-agent: 実行するスクリプト" "$(scripts_of linux-agent)" "10-mise-install.sh 40-claude-code.sh"
 blocked "linux-agent: review-loop の台帳の置き場を作らない" '[ -e "$work/linux-agent/home/.local/state" ]'
 blocked "linux-agent: .codex がない" '[ -e "$work/linux-agent/home/.codex" ]'

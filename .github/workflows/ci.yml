@@ -103,6 +103,14 @@ jobs:
       - name: windows-optimizeのテスト(pwsh)
         shell: pwsh
         run: .\tests\ci\windows-optimize-test.ps1
+      - name: jigu.cmdの終了コード伝播テスト
+        shell: powershell
+        run: .\tests\ci\jigu-cmd-test.ps1
+      - name: jigu-guardのGoテスト(Windows)
+        shell: pwsh
+        run: |
+          Set-Location home\.hooks-src\jigu-guard
+          go test ./...
       - name: PSScriptAnalyzer
         shell: pwsh
         run: |
