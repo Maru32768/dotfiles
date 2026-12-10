@@ -149,6 +149,245 @@ echo '{}' >"$settings.orig"
 reset
 equals "固定が1つも無いときは、すべて最新" "$(run)" "すべて最新です"
 
+# --- skill_sources(tag/head追従、見送り台帳、新着･消滅検知) ---
+tag_old=3333333333333333333333333333333333333333
+tag_obj=4444444444444444444444444444444444444444
+tag_new=5555555555555555555555555555555555555555
+pre_sha=6666666666666666666666666666666666666666
+head_old=7777777777777777777777777777777777777777
+head_new=8888888888888888888888888888888888888888
+
+cat >"$work/bin/git" <<'EOF'
+#!/bin/bash
+if [ "$1" = ls-remote ] && [ "$2" = --tags ]; then
+  url="$4"
+  awk -v url="$url" '"https://github.com/" $1 ".git" == url { print $2 "\t" $3 }' "$TAGS"
+  exit 0
+fi
+if [ "$1" = ls-remote ] && [ "$3" = HEAD ]; then
+  awk -v url="$2" '"https://github.com/" $1 ".git" == url { print $2 "\tHEAD" }' "$HEADS"
+  exit 0
+fi
+echo "fake git: unsupported $*" >&2
+exit 1
+EOF
+chmod +x "$work/bin/git"
+
+mkdir -p "$work/archives"
+make_archive() {
+  local out_tar="$1" prefix="$2"
+  shift 2
+  local stage="$work/stage"
+  rm -rf "$stage"
+  for rel in "$@"; do
+    mkdir -p "$stage/$prefix/$(dirname "$rel")"
+    printf 'ok\n' >"$stage/$prefix/$rel"
+  done
+  tar -czf "$out_tar" -C "$stage" "$prefix"
+}
+
+make_archive "$work/archives/o_tag_${tag_new}.tar.gz" "tag-$tag_new" \
+  "plugins/p/skills/alpha/SKILL.md" \
+  "plugins/p/skills/principle-keep/SKILL.md" \
+  "plugins/p/skills/principle-skip/SKILL.md" \
+  "plugins/p/skills/fresh-one/SKILL.md"
+
+make_archive "$work/archives/o_head_${head_new}.tar.gz" "head-$head_new" \
+  "skills/eng/kept/SKILL.md" \
+  "skills/eng/promoted/SKILL.md" \
+  "skills/in-progress/wip/SKILL.md"
+
+cat >"$work/bin/curl" <<'EOF'
+#!/bin/bash
+url=""
+for arg in "$@"; do
+  case "$arg" in https://*) url="$arg" ;; esac
+done
+if [ -n "${FAIL_CURL:-}" ]; then
+  exit 22
+fi
+repo="${url#https://github.com/}"
+sha="${repo##*/archive/}"
+sha="${sha%.tar.gz}"
+repo="${repo%%/archive/*}"
+key="${repo//\//_}_${sha}"
+file="$ARCHIVES/${key}.tar.gz"
+[ -f "$file" ] || { echo "fake curl: missing $file" >&2; exit 22; }
+cat "$file"
+EOF
+chmod +x "$work/bin/curl"
+
+cat >"$work/tags" <<EOF
+o/tag $pre_sha refs/tags/v0.9.3-rc.1
+o/tag $tag_obj refs/tags/v0.9.2
+o/tag $tag_new refs/tags/v0.9.2^{}
+o/tag $tag_old refs/tags/v0.9.1
+EOF
+cat >"$work/heads" <<EOF
+o/head $head_new
+EOF
+
+cat >"$skills.orig" <<EOF
+[skill_sources.tagsrc]
+repo = "o/tag"
+root = "plugins/p/skills"
+track = "tag"
+tag = "v0.9.1"
+skip = [
+  "principle-*",
+]
+
+[skill_sources.headsrc]
+repo = "o/head"
+root = "skills"
+track = "head"
+skip = [
+  "in-progress/*",
+]
+
+[skills.alpha]
+repo = "o/tag"
+path = "plugins/p/skills/alpha"
+commit = "$tag_old"
+
+[skills.vanished]
+repo = "o/tag"
+path = "plugins/p/skills/vanished"
+commit = "$tag_old"
+
+[skills.principle-keep]
+repo = "o/tag"
+path = "plugins/p/skills/principle-keep"
+commit = "$tag_old"
+
+[skill_assets.tag-refs]
+repo = "o/tag"
+path = "plugins/p/skills/poteto-mode/references"
+dest = "poteto-mode/references"
+commit = "$tag_old"
+
+[skills.kept]
+repo = "o/head"
+path = "skills/eng/kept"
+commit = "$head_old"
+EOF
+echo '{}' >"$settings.orig"
+
+update_src() { PATH="$work/bin:$PATH" HEADS="$work/heads" TAGS="$work/tags" ARCHIVES="$work/archives" bash "$work/tree/provision/update-skills.sh" "$@"; }
+
+reset
+out="$(update_src --dry-run 2>&1)"
+equals "skill_sources: --dry-runで安定タグ(プレリリース除外･注釈付きタグ解決)のcompareを出す" "$(grep '^tagsrc ' <<<"$out")" "tagsrc (v0.9.1 -> v0.9.2): https://github.com/o/tag/compare/$tag_old...$tag_new"
+equals "skill_sources: 新着(skipに一致しないもの)と昇格を検知し、principle-skipとin-progressは除外する" "$(grep '^新着(' <<<"$out")" "新着(tagsrc): fresh-one
+新着(headsrc): eng/promoted"
+equals "skill_sources: 採用済みが上流から消えたら消滅を出す" "$(grep '^消滅(' <<<"$out")" "消滅(tagsrc): vanished"
+check "skill_sources: --dry-runはファイルを変えない" unchanged "$skills"
+
+reset
+out="$(update_src alpha 2>&1)"
+equals "skill_sources: 個別スキル名指定で同じソースのスキル･アセット･tagを揃えて更新する" "$?" 0
+equals "skill_sources: tagsrc配下の全commitが新SHAへ揃いheadsrcは変わらない" "$(grep -c "$tag_new" "$skills") $(grep -c "$head_old" "$skills")" "4 1"
+equals "skill_sources: tag行もv0.9.2へ更新される" "$(grep '^tag = ' "$skills")" 'tag = "v0.9.2"'
+
+reset
+if FAIL_CURL=1 update_src tagsrc >/dev/null 2>&1; then
+  fail "skill_sources: アーカイブ取得失敗時は非ゼロ終了する"
+else
+  pass "skill_sources: アーカイブ取得失敗時は非ゼロ終了する"
+fi
+check "skill_sources: アーカイブ取得失敗時はファイルを書き換えない" unchanged "$skills"
+
+reset
+update_src >/dev/null 2>&1
+out="$(update_src --dry-run --check-sources tagsrc 2>&1)"
+equals "skill_sources: 最新でも--check-sourcesで新着･消滅を確かめられる" "$(grep -E '^(新着|消滅)\(' <<<"$out")" "消滅(tagsrc): vanished
+新着(tagsrc): fresh-one"
+
+# 同じSHAに新しい安定タグが付いたときもURL行を出し、週次workflowのgrepが0件失敗しない
+cat >"$work/tags" <<EOF
+o/tag $tag_old refs/tags/v0.9.2
+o/tag $tag_old refs/tags/v0.9.1
+EOF
+make_archive "$work/archives/o_tag_${tag_old}.tar.gz" "tag-$tag_old" \
+  "plugins/p/skills/alpha/SKILL.md" \
+  "plugins/p/skills/vanished/SKILL.md" \
+  "plugins/p/skills/principle-keep/SKILL.md"
+reset
+out="$(update_src tagsrc 2>&1)"
+equals "skill_sources: 同一SHAの新タグでもreleases/tagのURL行を出す" "$(grep ': https://github.com/' <<<"$out")" "tagsrc (v0.9.1 -> v0.9.2): https://github.com/o/tag/releases/tag/v0.9.2"
+equals "skill_sources: 同一SHAの新タグでtag行が更新される" "$(grep '^tag = ' "$skills")" 'tag = "v0.9.2"'
+
+# root=""のタグ追従 + skipの文字クラスglob(["foo[0-9]", "two"]) + コメント内"]"
+make_archive "$work/archives/o_flat_${tag_new}.tar.gz" "flat-$tag_new" \
+  "kept/SKILL.md" \
+  "foo1/SKILL.md" \
+  "two/SKILL.md" \
+  "brandnew/SKILL.md"
+cat >"$work/tags" <<EOF
+o/flat $tag_new refs/tags/v1.2.3
+o/flat $tag_old refs/tags/v1.2.2
+EOF
+cat >"$skills.orig" <<EOF
+[skill_sources.flat]
+repo = "o/flat"
+root = ""
+track = "tag"
+tag = "v1.2.2"
+skip = ["foo[0-9]", "two"] # 除外 [理由]
+
+[skills.kept]
+repo = "o/flat"
+path = "kept"
+commit = "$tag_old"
+EOF
+echo '{}' >"$settings.orig"
+reset
+out="$(update_src --dry-run 2>&1)"
+equals "skill_sources: rootが空でもtag追従が壊れない" "$(grep '^flat ' <<<"$out")" "flat (v1.2.2 -> v1.2.3): https://github.com/o/flat/compare/$tag_old...$tag_new"
+equals "skill_sources: skipの文字クラスglobと後続項目がすべて除外され新着だけが出る" "$(grep '^新着(' <<<"$out")" "新着(flat): brandnew"
+equals "skill_sources: rootが空でも採用済みが消滅と誤認されない" "$(grep -c '^消滅(' <<<"$out")" 0
+
+# 未知のtrackは書き換え前に拒否する
+cat >"$skills.orig" <<EOF
+[skill_sources.bad]
+repo = "o/flat"
+root = ""
+track = "tags"
+tag = "v1.2.2"
+
+[skills.kept]
+repo = "o/flat"
+path = "kept"
+commit = "$tag_old"
+EOF
+reset
+if update_src >/dev/null 2>&1; then
+  fail "skill_sources: 未知のtrackは失敗する"
+else
+  pass "skill_sources: 未知のtrackは失敗する"
+fi
+check "skill_sources: 未知のtrack失敗時はファイルを変えない" unchanged "$skills"
+
+# tag行が書き換えられない異常時は、同一ファイルのcommitも含め部分更新を残さない
+cat >"$skills.orig" <<EOF
+[skill_sources.broken]
+repo = "o/flat"
+root = ""
+track = "tag"
+
+[skills.kept]
+repo = "o/flat"
+path = "kept"
+commit = "$tag_old"
+EOF
+reset
+if update_src >/dev/null 2>&1; then
+  fail "skill_sources: tag行が無いtag追従は書き換えに失敗する"
+else
+  pass "skill_sources: tag行が無いtag追従は書き換えに失敗する"
+fi
+check "skill_sources: 後半の書き換え失敗時も実ファイルを部分更新しない" unchanged "$skills"
+
 if [ "$failures" -gt 0 ]; then
   printf '\n%d件の問題があります\n' "$failures"
   exit 1

@@ -57,10 +57,10 @@ jobs:
           git push --force origin "HEAD:refs/heads/$BRANCH"
 
           body="$(
-            printf '%s\n\n' "skills.tomlと.claude-settings.jsonで固定したスキルとプラグインのマーケットプレイスを、上流の最新のコミットに上げます。compareで中身を読んでから、手元で署名して取り込みます(docs/skills.mdの｢更新する｣)。"
+            printf '%s\n\n' "skills.tomlと.claude-settings.jsonで固定したスキルとプラグインのマーケットプレイスを、上流の最新に上げます。compareと新着･消滅の一覧で中身を読んでから、手元で署名して取り込みます(docs/skills.mdの｢更新する｣)。"
             # workflow_dispatch の CI は PR のチェック欄に出ないので、結果への道を本文に置く
             printf 'CI: %s\n\n' "https://github.com/$GITHUB_REPOSITORY/actions/workflows/ci.yml?query=branch%3A${BRANCH//\//%2F}"
-            printf '%s\n' "$out" | grep ': https://github.com/' | sed 's/^/- /'
+            { printf '%s\n' "$out" | grep -E '(: https://github\.com/|^(新着|消滅)\()' || true; } | sed 's/^/- /'
           )"
           if [ -n "$open_pr" ]; then
             gh pr edit "$open_pr" --title "$TITLE" --body "$body"

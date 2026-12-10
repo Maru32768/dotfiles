@@ -4,7 +4,7 @@ GitHub で公開されているスキルを、Windows と `dev` に同じ版で�
 
 | ファイル | 内容 |
 |---|---|
-| `home/.chezmoidata/skills.toml` | 第三者のスキル(`skills.*`)と共有参照ファイル(`skill_assets.*`)の出どころ(`repo`、`path`)、固定するコミット、置く先(省略可) |
+| `home/.chezmoidata/skills.toml` | 第三者のスキル(`skills.*`)、共有参照ファイル(`skill_assets.*`)、厳選採用リポジトリの追従方針と見送り台帳(`skill_sources.*`) |
 | `home/.chezmoiexternals/skills.toml.tmpl` | 一覧からchezmoiのexternalを作る。GitHubのアーカイブから、そのスキルまたは共有参照ファイルのディレクトリだけを取り出す |
 | `home/dot_agents/skills/` | 共通で使う自作のスキルの正本 |
 | `home/dot_claude/skills/` | 共通の自作スキルをClaude Codeへ展開する`include`テンプレートと、Claude Code専用の自作スキル(`usage-cap`) |
@@ -46,7 +46,7 @@ bash ~/.agents/skills/imos-humanizer/scripts/fetch-rules.sh --check
 | `grilling`、`domain-modeling`、`pr`、`sharpen`、`architect`、`arena`、`blast-radius`、`tdd`、`interrogate` | ship-task | `skills.toml` |
 | `verification-harness` | ship-task | 同じく自作のスキルで、`home/dot_agents/skills/verification-harness/`にある |
 | verification-harnessの`scripts/mutate.sh` | review-loop(`evidence.sh mutate`が委ねる) | 同じく自作のスキルで、`home/dot_agents/skills/verification-harness/`にある |
-| `blast-radius`、`statechart`、`create-verification-skill`、`create-formal-verification-skill`、`maintain-formal-verification-skill` | verification-harness | `skills.toml`。形式検証の2つだけ、ほかのpstackのスキルより新しいコミットに固定している |
+| `blast-radius`、`statechart`、`create-verification-skill`、`create-formal-verification-skill`、`maintain-formal-verification-skill` | verification-harness | `skills.toml` |
 | `technical-writing`、`unslop` | prose-polish | `skills.toml` |
 | `ponytail` | 実装担当サブエージェント(`PONYTAIL_SUBAGENT_MATCHER`で限定) | プラグイン(`home/.claude-settings.json`) |
 | `codex review` (Codex の CLI) | review-loop | Linux は mise (`docs/codex.md`)、Windows は Codex のアプリ |
@@ -106,9 +106,9 @@ rm -rf ~/.claude/skills/<名前> ~/.agents/skills/<名前>
 
 ## 更新する
 
-`skills.toml`のスキルと、`home/.claude-settings.json`でコミットに固定したプラグインのマーケットプレイス(`docs/claude.md`の｢プラグイン｣)を、同じスクリプトとPRで上げる。
+`skills.toml`のスキルと、`home/.claude-settings.json`でコミットに固定したプラグインのマーケットプレイス(`docs/claude.md`の｢プラグイン｣)を、同じスクリプトとPRで上げる。`[skill_sources.<名前>]`に登録したリポジトリは、そのリポジトリに属するスキルと共有参照ファイルのコミットを1つに揃えて更新する(`track = "tag"`は最新の安定`v*`タグ、`track = "head"`は既定ブランチの先頭)。更新時には上流アーカイブの`SKILL.md`を走査し、採用済みにも`skip`の見送り台帳にも当たらないものを`新着(<名前>):`、採用済みが上流から無くなったものを`消滅(<名前>):`としてPR本文に並べる。
 
-`.github/workflows/update-skills.yml` が週 1 回 (日曜 5:00 JST) `update-skills.sh` を実行し、新しいコミットがあれば `bot/update-skills` ブランチと PR を作る。PR の本文に compare の URL が並ぶので、中身を読む。CI は `GITHUB_TOKEN` の push では動かないので、ワークフローが `workflow_dispatch` で動かす。この CI の結果は PR のチェック欄に出ないので、本文の「CI:」のリンクから見る。
+`.github/workflows/update-skills.yml`が週1回(日曜5:00 JST)に`update-skills.sh`を実行し、新しいコミットがあれば`bot/update-skills`ブランチとPRを作る。PRの本文にcompareのURLと新着･消滅の一覧が並ぶので、中身を読む。CIは`GITHUB_TOKEN`のpushでは動かないので、ワークフローが`workflow_dispatch`で動かす。このCIの結果はPRのチェック欄に出ないので、本文の｢CI:｣のリンクから見る。
 
 コミットは署名されていない。GitHub の画面からマージせず、署名の鍵がある端末で取り込む。`commit.gpgsign` で署名される。
 
@@ -124,9 +124,10 @@ PR は、次の実行ですべて最新になったと分かったときに閉�
 
 ```bash
 bash ~/dotfiles/provision/update-skills.sh --dry-run
+bash ~/dotfiles/provision/update-skills.sh --dry-run --check-sources
 ```
 
-新しいコミットがあるものと、差分を見るcompareのURLを表示する。中身を読んでから、引数なしで、またはスキルかマーケットプレイスの名前を付けて実行すると、新しいコミットがあるものは、`skills.toml`か`home/.claude-settings.json`で固定したコミットが書き換わる。`home/.claude-settings.json`では、そのマーケットプレイスの`ref`の行だけが変わる。
+新しいコミットがあるものと、差分を見るcompareのURL、および`skill_sources`の新着･消滅を表示する(`--check-sources`はコミットが最新のときも`skip`台帳との照合を動かす)。中身を読んでから、引数なしで、またはスキル･ソース･マーケットプレイスの名前を付けて実行すると、新しいコミットがあるものは、`skills.toml`か`home/.claude-settings.json`で固定したコミットが書き換わる。`home/.claude-settings.json`では、そのマーケットプレイスの`ref`の行だけが変わる。
 
 ```bash
 bash ~/dotfiles/provision/update-skills.sh rust-skills

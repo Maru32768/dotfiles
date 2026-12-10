@@ -128,4 +128,43 @@ else
   fail "T3 Code のバージョン指定が不正 (home/.chezmoidata/t3code.toml)"
 fi
 
+# skill_sourcesに登録したrepoは、所属するskills.*とskill_assets.*のcommitを1つに揃える
+source_commit_errors="$(
+  awk '
+    function flush() {
+      if (sec == "skill_sources" && repo != "") {
+        sources[repo] = name
+      } else if ((sec == "skills" || sec == "skill_assets") && repo != "" && commit != "") {
+        if (!(repo in first_commit)) {
+          first_commit[repo] = commit
+        } else if (first_commit[repo] != commit) {
+          mismatch[repo] = 1
+        }
+      }
+    }
+    /^\[(skill_sources|skills|skill_assets)\./ {
+      flush()
+      sec = $0; sub(/^\[/, "", sec); sub(/\..*$/, "", sec)
+      name = $0; sub(/^\[(skill_sources|skills|skill_assets)\./, "", name); sub(/\]$/, "", name)
+      repo = ""; commit = ""
+      next
+    }
+    /^\[/ { flush(); sec = ""; next }
+    sec != "" && /^repo = /   { repo = $3; gsub(/"/, "", repo) }
+    sec != "" && /^commit = / { commit = $3; gsub(/"/, "", commit) }
+    END {
+      flush()
+      for (r in sources) {
+        if (!(r in first_commit)) print sources[r] ": 所属するスキルが無い(" r ")"
+        else if (r in mismatch) print sources[r] ": commitが揃っていない(" r ")"
+      }
+    }
+  ' home/.chezmoidata/skills.toml
+)"
+if [ -z "$source_commit_errors" ]; then
+  pass "skill_sourcesの各repoでskills.*とskill_assets.*のcommitが揃っている"
+else
+  fail "skill_sourcesのcommit不整合: $source_commit_errors"
+fi
+
 [ "$failures" -eq 0 ]

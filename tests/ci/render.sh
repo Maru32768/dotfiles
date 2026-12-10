@@ -117,7 +117,10 @@ equals "linux-agent: external がない (スキルを置かない)" "$(externals
 # check に渡す文字列の中で使う
 # shellcheck disable=SC2034
 skills_json="$(cm linux-main execute-template '{{ .skills | toJson }}')"
+# shellcheck disable=SC2034
+skill_assets_json="$(cm linux-main execute-template '{{ .skill_assets | toJson }}')"
 check "スキル: commit が 40 桁のハッシュ" 'jq -e "all(.[]; .commit | test(\"^[0-9a-f]{40}$\"))" <<<"$skills_json"'
+check "スキルアセット: commitが40桁のハッシュ" 'jq -e "all(.[]; .commit | test(\"^[0-9a-f]{40}$\"))" <<<"$skill_assets_json"'
 check "スキル: repo が owner/name" 'jq -e "all(.[]; .repo | test(\"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$\"))" <<<"$skills_json"'
 check "スキル: path の前後に / がない" 'jq -e "all(.[]; .path | test(\"^/|/$\") | not)" <<<"$skills_json"'
 for name in linux-main windows-main darwin-main; do
@@ -130,7 +133,7 @@ for name in linux-main windows-main darwin-main; do
   check "$name: Antigravityのplugins.jsonにponytailを登録しない" 'jq -e ".entries == []" "$work/$name/home/.gemini/config/plugins.json"'
   # shellcheck disable=SC2034
   exts="$(externals_of "$name")"
-  check "$name: poteto-modeは参照ファイルのみ展開しSKILL.mdを置かない" 'grep -qxF ".agents/skills/poteto-mode/references/agy-tools.md" <<<"$exts" && ! grep -qxF ".agents/skills/poteto-mode/SKILL.md" <<<"$exts"'
+  check "$name: poteto-modeは参照ファイルとplaybookのみ展開しSKILL.mdを置かない" 'grep -qxF ".agents/skills/poteto-mode/references/agy-tools.md" <<<"$exts" && grep -qxF ".agents/skills/poteto-mode/playbooks/eval.md" <<<"$exts" && ! grep -qxF ".agents/skills/poteto-mode/SKILL.md" <<<"$exts"'
   check "$name: Antigravityのhooks.jsonに署名回避のフックがある" 'jq -e ".\"block-signing-bypass\".PreToolUse[0] | (.matcher | test(\"run_command\")) and (.hooks[0].command | test(\"block-signing-bypass\"))" "$work/$name/home/.gemini/config/hooks.json"'
   check "$name: Antigravityのhooks.jsonにタイムアウト補完のフックがある" 'jq -e ".\"ensure-command-timeout\".PreToolUse[0] | .matcher == \"run_command\" and (.hooks[0].command | test(\"ensure-command-timeout\"))" "$work/$name/home/.gemini/config/hooks.json"'
   check "$name: Antigravityのhooks.jsonにjigu-guardのフックがある" 'jq -e "(.\"jigu-guard\".PreToolUse[0] | .matcher == \"run_command\" and (.hooks[0].command | test(\"jigu-guard\"))) and (.\"jigu-guard\".PreInvocation[0].command | test(\"jigu-guard\"))" "$work/$name/home/.gemini/config/hooks.json"'
@@ -267,6 +270,10 @@ equals "darwin-main: Claude への指示に出る話題" "$(topics_of darwin-mai
 equals "darwin-work: Claude への指示に出る話題" "$(topics_of darwin-work)" "--assignee @me"
 # 話題の検査は CLAUDE.md と rules を区別しないので、環境で変わる文が CLAUDE.md に入ったことはここで捕まえる
 check "CLAUDE.md はどの環境でも同じ" 'c="$work/linux-main/home/.claude/CLAUDE.md"; cmp -s "$c" "$work/windows-main/home/.claude/CLAUDE.md" && cmp -s "$c" "$work/linux-desktop/home/.claude/CLAUDE.md" && cmp -s "$c" "$work/darwin-main/home/.claude/CLAUDE.md" && cmp -s "$c" "$work/darwin-work/home/.claude/CLAUDE.md"'
+for name in linux-main windows-main linux-desktop darwin-main darwin-work; do
+  check "$name: pstack読み替えルールを置く" '[ -f "$work/$name/home/.claude/rules/pstack.md" ]'
+done
+blocked "linux-agent: pstack読み替えルールを置かない" '[ -e "$work/linux-agent/home/.claude/rules/pstack.md" ]'
 
 # --- Windows ---
 for file in .wslconfig OneDrive/Documents/PowerShell/Microsoft.PowerShell_profile.ps1 .claude/settings.json .claude/CLAUDE.md .vimrc .local/bin/op-run.ps1 .local/bin/op-run.cmd .local/bin/split-pdf .local/bin/split-pdf.cmd .local/bin/usage-log .local/bin/usage-log.cmd .local/bin/jigu .local/bin/jigu.cmd .config/git/hooks/pre-push; do
