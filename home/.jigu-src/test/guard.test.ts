@@ -52,6 +52,8 @@ function makeRepoWithRemote(withConfig = true): {
   gitIn(repo, ["config", "user.email", "test@local"]);
   gitIn(repo, ["config", "commit.gpgsign", "false"]);
   gitIn(repo, ["config", "tag.gpgsign", "false"]);
+  // Isolate test repos from the host machine's global core.hooksPath.
+  gitIn(repo, ["config", "core.hooksPath", ".git/hooks"]);
   gitIn(repo, ["remote", "add", "origin", bare]);
 
   mkdirSync(join(repo, "src"), { recursive: true });

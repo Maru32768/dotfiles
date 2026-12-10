@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [ ! -f "$dir/jigu.mjs" ]; then
+  echo "jigu: bundle not found at $dir/jigu.mjs (run chezmoi apply)" >&2
+  exit 127
+fi
 if command -v node >/dev/null 2>&1; then
   major="$(node -p 'parseInt(process.versions.node, 10)' 2>/dev/null || printf '0')"
   if [ "$major" -ge 26 ] 2>/dev/null; then

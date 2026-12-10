@@ -26,13 +26,14 @@ function ensureColumn(db: DatabaseSync, table: string, column: string, definitio
   }
 }
 
-export function openDb(): DatabaseSync {
-  const root = stateRoot();
-  mkdirSync(root, { recursive: true });
-  const dbPath = join(root, "jigu.sqlite");
-  const db = new DatabaseSync(dbPath);
+function isSqliteBusy(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /database is locked|SQLITE_BUSY/i.test(msg);
+}
+
+function initSchema(db: DatabaseSync): void {
+  db.exec("PRAGMA busy_timeout = 10000;");
   db.exec(`
-    PRAGMA busy_timeout = 5000;
     PRAGMA journal_mode = WAL;
     PRAGMA synchronous = FULL;
     PRAGMA foreign_keys = ON;
@@ -105,6 +106,25 @@ export function openDb(): DatabaseSync {
   `);
   ensureColumn(db, "runs", "git_common_dir", "TEXT");
   ensureColumn(db, "runs", "cli_cmds_json", "TEXT");
+}
+
+export function openDb(): DatabaseSync {
+  const root = stateRoot();
+  mkdirSync(root, { recursive: true });
+  const dbPath = join(root, "jigu.sqlite");
+  const db = new DatabaseSync(dbPath);
+  for (let attempt = 0; attempt < 10; attempt++) {
+    try {
+      initSchema(db);
+      return db;
+    } catch (err) {
+      if (!isSqliteBusy(err) || attempt === 9) {
+        db.close();
+        throw err;
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50 * (attempt + 1));
+    }
+  }
   return db;
 }
 
