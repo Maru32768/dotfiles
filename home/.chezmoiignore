@@ -67,6 +67,10 @@ OneDrive/**
 .agents/skills/frontier-watch/**
 .claude/skills/frontier-watch
 .claude/skills/frontier-watch/**
+60-t3-code.sh
+60-t3-code.ps1
+65-t3-antigravity-hooks.sh
+65-t3-antigravity-hooks.ps1
 {{ end }}
 {{ if eq .profile "agent" }}
 .ssh

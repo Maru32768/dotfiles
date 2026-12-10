@@ -115,21 +115,25 @@ Check 'Antigravity hooks: ja-style hook registered' {
     ($agyHooks.'ja-style'.PostToolUse[0].hooks[0].command -match 'ja-style') -and
     ($agyHooks.'ja-style'.PreInvocation[0].command -match 'ja-style')
 }
-$t3AgyBase = Join-Path $HOME '.t3\userdata\providers\antigravity'
-if (Test-Path -LiteralPath $t3AgyBase) {
-    foreach ($profile in Get-ChildItem -LiteralPath $t3AgyBase -Directory -ErrorAction SilentlyContinue) {
-        $dst = Join-Path $profile.FullName 'config\hooks.json'
-        Check "T3 Antigravity hooks synced ($($profile.Name.Substring(0, [Math]::Min(8, $profile.Name.Length))))" {
-            (Test-Path -LiteralPath $dst) -and ((Get-Content -Raw -LiteralPath $dst) -eq (Get-Content -Raw -LiteralPath (Join-Path $HOME '.gemini\config\hooks.json')))
+$chezmoiData = (& chezmoi data --format json 2>$null | Out-String) | ConvertFrom-Json
+$isWork = ($chezmoiData.work -eq $true)
+if (-not $isWork) {
+    $t3AgyBase = Join-Path $HOME '.t3\userdata\providers\antigravity'
+    if (Test-Path -LiteralPath $t3AgyBase) {
+        foreach ($profile in Get-ChildItem -LiteralPath $t3AgyBase -Directory -ErrorAction SilentlyContinue) {
+            $dst = Join-Path $profile.FullName 'config\hooks.json'
+            Check "T3 Antigravity hooks synced ($($profile.Name.Substring(0, [Math]::Min(8, $profile.Name.Length))))" {
+                (Test-Path -LiteralPath $dst) -and ((Get-Content -Raw -LiteralPath $dst) -eq (Get-Content -Raw -LiteralPath (Join-Path $HOME '.gemini\config\hooks.json')))
+            }
         }
     }
-}
-$t3Toml = Get-Content -Raw (Join-Path $HOME 'dotfiles\home\.chezmoidata\t3code.toml')
-if ($t3Toml -match 'version = "([^"]+)"') {
-    $t3Pinned = $Matches[1]
-    Check "T3 Code ($t3Pinned)" {
-        $out = (& (Join-Path $HOME '.local\bin\t3.cmd') --version 2>$null | Out-String).Trim()
-        $out -match "v?$([regex]::Escape($t3Pinned))$"
+    $t3Toml = Get-Content -Raw (Join-Path $HOME 'dotfiles\home\.chezmoidata\t3code.toml')
+    if ($t3Toml -match 'version = "([^"]+)"') {
+        $t3Pinned = $Matches[1]
+        Check "T3 Code ($t3Pinned)" {
+            $out = (& (Join-Path $HOME '.local\bin\t3.cmd') --version 2>$null | Out-String).Trim()
+            $out -match "v?$([regex]::Escape($t3Pinned))$"
+        }
     }
 }
 
@@ -173,8 +177,7 @@ Check "pwsh uses Go $expectedGo" {
     (& pwsh -NoLogo -Command 'go version') -match [regex]::Escape("go$expectedGo")
 }
 
-$chezmoiData = (& chezmoi data --format json 2>$null | Out-String) | ConvertFrom-Json
-if ($chezmoiData.work -eq $true) {
+if ($isWork) {
     $scopePath = Join-Path $HOME '.config\dotfiles\scope'
     Check 'work: scope is work' {
         (Test-Path -LiteralPath $scopePath) -and ((Get-Content -Raw -LiteralPath $scopePath).Trim() -eq 'work')

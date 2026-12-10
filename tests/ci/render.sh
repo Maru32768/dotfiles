@@ -395,6 +395,7 @@ equals "linux-main / windows-main / darwin-main: scopeはpersonal" "$(cat "$work
 equals "darwin-work: scopeはwork" "$(cat "$work/darwin-work/home/.config/dotfiles/scope")" "work"
 blocked "darwin-work: knowledge-captureとfrontier-watchを.agents/skillsに置かない" '[ -e "$work/darwin-work/home/.agents/skills/knowledge-capture" ] || [ -e "$work/darwin-work/home/.agents/skills/frontier-watch" ]'
 blocked "darwin-work: knowledge-captureとfrontier-watchを.claude/skillsに置かない" '[ -e "$work/darwin-work/home/.claude/skills/knowledge-capture" ] || [ -e "$work/darwin-work/home/.claude/skills/frontier-watch" ]'
+equals "darwin-work: T3 Code系スクリプトを実行しない" "$(scripts_of darwin-work)" "10-mise-install.sh 20-build-hooks.sh 25-build-jigu.sh 30-vim-plugins.sh 40-claude-code.sh 50-gh-extensions.sh"
 check "linux-main: 私用ではknowledge-captureとfrontier-watchを置く" '[ -f "$work/linux-main/home/.agents/skills/knowledge-capture/SKILL.md" ] && [ -f "$work/linux-main/home/.agents/skills/frontier-watch/SKILL.md" ]'
 for entry in linux-work-wsl:wsl linux-work-desktop:desktop windows-work:; do
   name="${entry%%:*}"

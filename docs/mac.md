@@ -51,7 +51,7 @@ DOTFILES_WORK=1 chezmoi init && chezmoi apply
 
 - `~/.config/dotfiles/scope`に`work`を書き出し、グローバル`pre-push`フック(`~/.config/git/hooks/pre-push`)が`Maru32768`宛てと`no_push`宛てのpushをfail-closedで遮断する。
 - `provision/setup-credentials.sh`は`~/dotfiles`の`remote.origin.pushurl`を`no_push`に設定する(既存の`work = true`端末では1回だけ`git -C ~/dotfiles remote set-url --push origin no_push`を実行する)。
-- `.chezmoiignore`で個人リポ前提の`knowledge-capture`と`frontier-watch`を除外する(`chezmoi`は後から除外した既存ファイルを消さないため、適用済みの業務PCでは`rm -rf ~/.agents/skills/{knowledge-capture,frontier-watch} ~/.claude/skills/{knowledge-capture,frontier-watch}`を手で実行し、`doctor.sh`で確認する)。
+- `.chezmoiignore`で個人リポ前提の`knowledge-capture`と`frontier-watch`、および管理者権限が要るデスクトップアプリ系のT3 Code(`60-t3-code.*`･`65-t3-antigravity-hooks.*`)を除外する(`chezmoi`は後から除外した既存ファイルを消さないため、適用済みの業務PCでは`rm -rf ~/.agents/skills/{knowledge-capture,frontier-watch} ~/.claude/skills/{knowledge-capture,frontier-watch}`を手で実行し、`doctor.sh`で確認する)。`packages/Brewfile`には管理者権限を要するGUI caskを入れず、私用macでは`60-t3-code.sh`経由で`brew install --cask t3-code`を導入する。
 - 外部APIへコード片を送るDecision Model Linter(`jev-lint`)は`work = true`環境では使用しない。
 - **今後の資格情報引き締めの選択肢**: 現在は上記の`pushurl=no_push`+グローバル`pre-push`フックの中間構成としている。後からさらに資格情報レベルで引き締めるときは、次のどちらかへ移行する。
   - 業務PCから`dotfiles`へpushしない運用にする場合: 個人GitHub用のアカウントSSH鍵(`~/.ssh/github`)を外し、`~/dotfiles`を無認証HTTPSの読取専用にする。

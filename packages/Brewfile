@@ -4,4 +4,3 @@ brew "pinentry-mac"
 brew "tmux"
 # macOS の vim には python3 が無い。Linux の vim-nox に合わせる
 brew "vim"
-cask "t3-code"
