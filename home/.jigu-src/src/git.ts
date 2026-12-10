@@ -124,15 +124,26 @@ export function tryCommitTree(top: string, sha: string): string | null {
   return res.rc === 0 && res.stdout ? res.stdout : null;
 }
 
-export function remoteDefaultHead(top: string): string | null {
-  const res = git(top, ["rev-parse", "--verify", "--quiet", "refs/remotes/origin/HEAD^{commit}"]);
-  return res.rc === 0 && res.stdout ? res.stdout : null;
+export function remoteDefaultHead(top: string, remote = "origin"): string | null {
+  const res = git(top, ["rev-parse", "--verify", "--quiet", `refs/remotes/${remote}/HEAD^{commit}`]);
+  if (res.rc === 0 && res.stdout) return res.stdout;
+  if (remote !== "origin") {
+    const fallback = git(top, ["rev-parse", "--verify", "--quiet", "refs/remotes/origin/HEAD^{commit}"]);
+    if (fallback.rc === 0 && fallback.stdout) return fallback.stdout;
+  }
+  return null;
 }
 
-export function defaultBranchName(top: string): string {
-  const sym = git(top, ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]);
+export function defaultBranchName(top: string, remote = "origin"): string {
+  const sym = git(top, ["symbolic-ref", "--quiet", "--short", `refs/remotes/${remote}/HEAD`]);
   if (sym.rc === 0 && sym.stdout) {
-    return sym.stdout.replace(/^origin\//, "");
+    return sym.stdout.replace(new RegExp(`^${remote.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/`), "");
+  }
+  if (remote !== "origin") {
+    const originSym = git(top, ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]);
+    if (originSym.rc === 0 && originSym.stdout) {
+      return originSym.stdout.replace(/^origin\//, "");
+    }
   }
   if (git(top, ["show-ref", "--verify", "--quiet", "refs/heads/main"]).rc === 0) return "main";
   if (git(top, ["show-ref", "--verify", "--quiet", "refs/heads/master"]).rc === 0) return "master";
@@ -154,8 +165,8 @@ export function sameRepository(runRoot: string, top: string, runCommonDir?: stri
   return a !== null && a === targetCd;
 }
 
-export function treesInRange(top: string, fromExclusive: string, toInclusive: string, maxCount = 50): string[] {
-  const res = git(top, ["log", "--format=%T", `-n`, String(maxCount), `${fromExclusive}..${toInclusive}`]);
+export function treesInRange(top: string, fromExclusive: string, toInclusive: string, maxCount = 2000): string[] {
+  const res = git(top, ["log", "--format=%T", "-n", String(maxCount), `${fromExclusive}..${toInclusive}`]);
   if (res.rc !== 0 || !res.stdout) return [];
   return res.stdout.split(/\r?\n/).filter((line) => line.length > 0);
 }

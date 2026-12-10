@@ -20,12 +20,16 @@ import { reconcileLandedRuns } from "../reconcile.ts";
 
 const ZERO_SHA = "0".repeat(40);
 
+export type GuardAction = "push" | "pr-create" | "pr-create-draft" | "pr-ready" | "pr-merge";
+
 export interface GuardOptions {
-  action: "push" | "pr-ready" | "pr-merge";
+  action: GuardAction;
+  remote?: string;
   ref?: string;
   sha?: string;
   remoteSha?: string;
   noVerify: boolean;
+  peekSkip: boolean;
   fromStdin: boolean;
   failOpen: boolean;
   asJson: boolean;
@@ -54,15 +58,19 @@ function parsePrePushStdin(raw: string): PushUpdate[] {
   return updates;
 }
 
-function normalizeBranchRef(ref: string): string {
-  return ref
+function normalizeBranchRef(ref: string, current: string, remote: string): string {
+  const trimmed = ref.trim();
+  if (trimmed === "HEAD") return current;
+  const escapedRemote = remote.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return trimmed
     .replace(/^refs\/heads\//, "")
     .replace(/^refs\/remotes\/[^/]+\//, "")
+    .replace(new RegExp(`^${escapedRemote}/`), "")
     .replace(/^origin\//, "");
 }
 
-function isDefaultTarget(targetRef: string, defBranch: string): boolean {
-  return normalizeBranchRef(targetRef) === defBranch;
+function isDefaultTarget(targetRef: string, current: string, remote: string, defBranch: string): boolean {
+  return normalizeBranchRef(targetRef, current, remote) === defBranch;
 }
 
 function runGuardInner(cwd: string, opts: GuardOptions): number {
@@ -73,14 +81,15 @@ function runGuardInner(cwd: string, opts: GuardOptions): number {
   }
   const cd = commonDir(top) ?? top;
   const branch = currentBranch(top);
-  const defBranch = defaultBranchName(top);
+  const remote = opts.remote || "origin";
+  const defBranch = defaultBranchName(top, remote);
 
   const db = openDb();
   try {
     reconcileLandedRuns(db, top);
 
     const updates: PushUpdate[] = [];
-    if (opts.action === "push" && !opts.sha && !opts.ref && (opts.fromStdin || !process.stdin.isTTY)) {
+    if (opts.action === "push" && !opts.sha && !opts.ref && opts.fromStdin) {
       let raw = "";
       try {
         raw = readFileSync(0, "utf8");
@@ -90,7 +99,7 @@ function runGuardInner(cwd: string, opts: GuardOptions): number {
       const parsed = parsePrePushStdin(raw);
       if (parsed.length > 0) {
         updates.push(...parsed);
-      } else if (opts.fromStdin) {
+      } else {
         if (opts.asJson) console.log(JSON.stringify({ ok: true, decision: "NO_UPDATES" }));
         return 0;
       }
@@ -126,13 +135,17 @@ function runGuardInner(cwd: string, opts: GuardOptions): number {
     }> = [];
 
     for (const upd of updates) {
+      const remoteRefSha =
+        upd.remoteSha !== ZERO_SHA ? tryResolveCommitSha(top, upd.remoteSha) : remoteDefaultHead(top, remote);
       const commitCfg = loadBaseRepoConfig(top, upd.localSha);
-      const configured = commitCfg.status !== "missing" || worktreeCfg.exists;
+      const remoteBaseCfg = remoteRefSha ? loadBaseRepoConfig(top, remoteRefSha) : { status: "missing" as const };
+      const configured = commitCfg.status !== "missing" || worktreeCfg.exists || remoteBaseCfg.status !== "missing";
       const enforced =
+        opts.action === "pr-create" ||
         opts.action === "pr-ready" ||
         opts.action === "pr-merge" ||
         opts.noVerify ||
-        isDefaultTarget(upd.remoteRef, defBranch);
+        (opts.action === "push" && isDefaultTarget(upd.remoteRef, branch, remote, defBranch));
 
       if (!configured) {
         inTx(db, () => {
@@ -173,7 +186,7 @@ function runGuardInner(cwd: string, opts: GuardOptions): number {
             targetSha: upd.localSha,
           });
         });
-        const next = "jigu gate";
+        const next = "git push";
         const out = {
           ok: false,
           decision: "BLOCK",
@@ -186,45 +199,51 @@ function runGuardInner(cwd: string, opts: GuardOptions): number {
           console.log(JSON.stringify(out, null, 2));
         } else {
           console.error(`jigu blocked: --no-verify is disallowed on configured repos.`);
-          console.error(`Next: ${next}`);
+          console.error(`Next: ${next} (run 'jigu gate' first if not yet verified)`);
         }
         return 1;
       }
 
-      // Check one-time manual skip bound to this exact commit SHA.
-      const skipRow = inTx(db, () => {
-        const row = db
-          .prepare(
-            `SELECT id, reason FROM manual_skips
-             WHERE git_common_dir = ? AND commit_sha = ? AND used_at IS NULL
-             ORDER BY id ASC LIMIT 1`,
-          )
-          .get(cd, upd.localSha) as { id: number; reason: string } | undefined;
-        if (!row) return null;
-        db.prepare("UPDATE manual_skips SET used_at = ? WHERE id = ?").run(nowIso(), row.id);
-        recordGuardEvent(db, {
-          repoRoot: top,
-          gitCommonDir: cd,
-          branch,
-          action: opts.action,
-          decision: "SKIPPED",
-          reason: row.reason,
-          targetRef: upd.remoteRef,
-          targetSha: upd.localSha,
+      // Only check/consume a one-time manual skip for enforced operations; harness pre-checks peek without consuming
+      // so the real Git pre-push hook consumes the token once on actual push.
+      if (enforced) {
+        const shouldConsume = !opts.peekSkip || opts.action !== "push";
+        const skipRow = inTx(db, () => {
+          const row = db
+            .prepare(
+              `SELECT id, reason FROM manual_skips
+               WHERE git_common_dir = ? AND commit_sha = ? AND used_at IS NULL
+               ORDER BY id ASC LIMIT 1`,
+            )
+            .get(cd, upd.localSha) as { id: number; reason: string } | undefined;
+          if (!row) return null;
+          if (shouldConsume) {
+            db.prepare("UPDATE manual_skips SET used_at = ? WHERE id = ?").run(nowIso(), row.id);
+            recordGuardEvent(db, {
+              repoRoot: top,
+              gitCommonDir: cd,
+              branch,
+              action: opts.action,
+              decision: "SKIPPED",
+              reason: row.reason,
+              targetRef: upd.remoteRef,
+              targetSha: upd.localSha,
+            });
+          }
+          return row;
         });
-        return row;
-      });
-      if (skipRow) {
-        results.push({
-          target_ref: upd.remoteRef,
-          local_sha: upd.localSha,
-          decision: "SKIPPED",
-          reason: skipRow.reason,
-        });
-        if (!opts.asJson) {
-          console.error(`jigu: one-time skip applied for ${upd.localSha.slice(0, 8)} (${skipRow.reason}).`);
+        if (skipRow) {
+          results.push({
+            target_ref: upd.remoteRef,
+            local_sha: upd.localSha,
+            decision: "SKIPPED",
+            reason: skipRow.reason,
+          });
+          if (!opts.asJson) {
+            console.error(`jigu: one-time skip applied for ${upd.localSha.slice(0, 8)} (${skipRow.reason}).`);
+          }
+          continue;
         }
-        continue;
       }
 
       if (commitCfg.status === "invalid") {
@@ -256,43 +275,41 @@ function runGuardInner(cwd: string, opts: GuardOptions): number {
       }
 
       const pushTree = tryCommitTree(top, upd.localSha) ?? commitTree(top, upd.localSha);
-      const verifiedRun = findVerifiedRunForTree(db, top, pushTree);
+      const verified = findVerifiedRunForTree(db, top, pushTree);
+      const verifiedRun = verified?.run;
 
       let blockReason: string | null = null;
       let nextCmd = "jigu gate";
 
       if (!verifiedRun) {
-        blockReason = `no_verified_run_for_tree:${pushTree.slice(0, 8)}`;
-        nextCmd = "jigu gate";
+        if (commitCfg.status === "missing" && remoteBaseCfg.status !== "missing") {
+          blockReason = "gates_config_deleted";
+          nextCmd = "jigu gate --approve-acceptance-change";
+        } else {
+          blockReason = `no_verified_run_for_tree:${pushTree.slice(0, 8)}`;
+          nextCmd = "jigu gate";
+        }
       } else {
-        // Ensure run.base_sha covered path_addons & gates.json weakening for the pushed range.
-        const remoteRefSha =
-          upd.remoteSha !== ZERO_SHA ? tryResolveCommitSha(top, upd.remoteSha) : remoteDefaultHead(top);
+        // Ensure run.base_sha covered path_addons & gates.json weakening for the pushed range,
+        // using ONLY the gates passed on this exact verified_tree.
         const mb = remoteRefSha ? mergeBase(top, upd.localSha, remoteRefSha) : null;
         if (mb && verifiedRun.base_sha !== mb && !isAncestor(top, verifiedRun.base_sha, mb)) {
-          const diffFiles = changedFilesBetween(top, mb, upd.localSha);
-          if (commitCfg.status === "ok") {
-            const passedGateRows = db
-              .prepare(
-                `SELECT DISTINCT gate_name FROM gate_results
-                 WHERE run_id = ? AND outcome IN ('PASS', 'FLAKY_WARNING')`,
-              )
-              .all(verifiedRun.run_id) as Array<{ gate_name: string }>;
-            const passedNames = new Set(passedGateRows.map((r) => r.gate_name));
+          const baseCfgAtMb = loadBaseRepoConfig(top, mb);
+          const worktreeForCheck =
+            commitCfg.status === "ok" ? { config: commitCfg.config, exists: true } : { config: {}, exists: false };
+          const weakenings = detectGatesConfigWeakening(baseCfgAtMb, worktreeForCheck);
+          if (weakenings.length > 0) {
+            blockReason = `unverified_gates_config_weakening:${weakenings.join(",")}`;
+            nextCmd = `jigu init --base ${mb.slice(0, 8)} && jigu gate --approve-acceptance-change`;
+          } else if (commitCfg.status === "ok") {
+            const diffFiles = changedFilesBetween(top, mb, upd.localSha);
+            const passedNames = new Set(verified.passedGates);
             const missingAddons = (commitCfg.config.path_addons ?? [])
               .filter((addon) => diffFiles.some((f) => matchesAny(f, addon.patterns)) && !passedNames.has(addon.name))
               .map((a) => a.name);
-            const baseCfgAtMb = loadBaseRepoConfig(top, mb);
-            const weakenings = detectGatesConfigWeakening(baseCfgAtMb, {
-              config: commitCfg.config,
-              exists: true,
-            });
             if (missingAddons.length > 0) {
               blockReason = `missing_path_addons_for_push_range:${missingAddons.join(",")}`;
               nextCmd = `jigu init --base ${mb.slice(0, 8)} && jigu gate`;
-            } else if (weakenings.length > 0) {
-              blockReason = `unverified_gates_config_weakening:${weakenings.join(",")}`;
-              nextCmd = `jigu init --base ${mb.slice(0, 8)} && jigu gate --approve-acceptance-change`;
             }
           }
         }
@@ -354,7 +371,7 @@ function runGuardInner(cwd: string, opts: GuardOptions): number {
           );
         } else {
           console.error(
-            `jigu blocked ${opts.action} to ${normalizeBranchRef(upd.remoteRef)} (${upd.localSha.slice(0, 8)}): ${reason}`,
+            `jigu blocked ${opts.action} to ${normalizeBranchRef(upd.remoteRef, branch, remote)} (${upd.localSha.slice(0, 8)}): ${reason}`,
           );
           console.error(`Next: ${nextCmd}`);
         }
@@ -383,7 +400,7 @@ function runGuardInner(cwd: string, opts: GuardOptions): number {
       });
       if (!opts.asJson) {
         console.error(
-          `jigu warn: unverified push to working branch ${normalizeBranchRef(upd.remoteRef)} (${reason}). Run '${nextCmd}' before landing.`,
+          `jigu warn: unverified ${opts.action} to ${normalizeBranchRef(upd.remoteRef, branch, remote)} (${reason}). Run '${nextCmd}' before landing.`,
         );
       }
     }

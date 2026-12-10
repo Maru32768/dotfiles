@@ -188,14 +188,28 @@ export function latestRunForRepo(db: DatabaseSync, top: string, branch: string):
     .get(top, branch) as RunRow | undefined;
 }
 
-export function latestVerifiedTree(db: DatabaseSync, runId: string): string | null {
+export interface VerifiedSummary {
+  verifiedTree: string;
+  passedGates: string[];
+}
+
+export function latestVerifiedSummary(db: DatabaseSync, runId: string): VerifiedSummary | null {
   const rows = db
     .prepare("SELECT payload_json FROM events WHERE run_id = ? AND event_type = 'GATE_SUMMARY' ORDER BY id DESC")
     .all(runId) as Array<{ payload_json: string }>;
   for (const row of rows) {
     try {
-      const p = JSON.parse(row.payload_json) as { status?: string; verified_tree?: string };
-      if (p.status === "GATED") return p.verified_tree ?? null;
+      const p = JSON.parse(row.payload_json) as {
+        status?: string;
+        verified_tree?: string;
+        results?: Array<{ gate?: string; outcome?: string }>;
+      };
+      if (p.status === "GATED" && p.verified_tree) {
+        const passedGates = (p.results ?? [])
+          .filter((r) => r.gate && (r.outcome === "PASS" || r.outcome === "FLAKY_WARNING"))
+          .map((r) => r.gate as string);
+        return { verifiedTree: p.verified_tree, passedGates };
+      }
     } catch {
       // skip unreadable rows
     }
@@ -203,7 +217,15 @@ export function latestVerifiedTree(db: DatabaseSync, runId: string): string | nu
   return null;
 }
 
-export function findVerifiedRunForTree(db: DatabaseSync, top: string, treeHash: string): RunRow | undefined {
+export function latestVerifiedTree(db: DatabaseSync, runId: string): string | null {
+  return latestVerifiedSummary(db, runId)?.verifiedTree ?? null;
+}
+
+export function findVerifiedRunForTree(
+  db: DatabaseSync,
+  top: string,
+  treeHash: string,
+): { run: RunRow; passedGates: string[] } | undefined {
   const cd = commonDir(top);
   const candidates = cd
     ? (db
@@ -223,8 +245,9 @@ export function findVerifiedRunForTree(db: DatabaseSync, top: string, treeHash: 
 
   for (const run of candidates) {
     if (!sameRepository(run.repo_root, top, run.git_common_dir)) continue;
-    if (latestVerifiedTree(db, run.run_id) === treeHash) {
-      return run;
+    const summary = latestVerifiedSummary(db, run.run_id);
+    if (summary && summary.verifiedTree === treeHash) {
+      return { run, passedGates: summary.passedGates };
     }
   }
   return undefined;

@@ -222,7 +222,7 @@ test("G3: commit before init with --base HEAD is caught by guard when path_addon
   }
 });
 
-test("G4: manual skip allows exactly one push for the current commit SHA and records friction", () => {
+test("G4: manual skip allows PreToolUse peek + one git pre-push without being consumed by feature-branch warn", () => {
   const env = makeRepoWithRemote(true);
   try {
     const baseSha = gitIn(env.repo, ["rev-parse", "HEAD"]);
@@ -232,6 +232,29 @@ test("G4: manual skip allows exactly one push for the current commit SHA and rec
 
     assert.equal(runJigu(env.repo, env.stateDir, ["skip", "--reason", "human approved hotfix"]).rc, 0);
 
+    // Feature branch push (non-enforced) must NOT consume the skip token
+    const featWarn = runJigu(env.repo, env.stateDir, ["guard", "pre-push", "--ref", "feat/x", "--json"]);
+    assert.equal(featWarn.rc, 0);
+    assert.equal(
+      (JSON.parse(featWarn.stdout) as { results: Array<{ decision: string }> }).results[0]?.decision,
+      "WARN",
+    );
+
+    // PreToolUse peek (--peek-skip) allows WITHOUT consuming
+    const peek = runJigu(env.repo, env.stateDir, [
+      "guard",
+      "pre-push",
+      "--action",
+      "push",
+      "--ref",
+      "HEAD",
+      "--peek-skip",
+      "--json",
+    ]);
+    assert.equal(peek.rc, 0, peek.stdout || peek.stderr);
+    assert.equal((JSON.parse(peek.stdout) as { results: Array<{ decision: string }> }).results[0]?.decision, "SKIPPED");
+
+    // Real git pre-push consumes the token once
     const first = runJigu(env.repo, env.stateDir, ["guard", "pre-push", "--stdin", "--json"], {
       input: `refs/heads/main ${newSha} refs/heads/main ${baseSha}\n`,
     });
@@ -246,6 +269,43 @@ test("G4: manual skip allows exactly one push for the current commit SHA and rec
       input: `refs/heads/main ${newSha} refs/heads/main ${baseSha}\n`,
     });
     assert.equal(second.rc, 1);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("G10: deleting .jigu/gates.json on default branch is blocked, HEAD refspec is enforced, and pr-create/draft follow policy", () => {
+  const env = makeRepoWithRemote(true);
+  try {
+    const baseSha = gitIn(env.repo, ["rev-parse", "HEAD"]);
+
+    // 1. --ref HEAD on default branch is enforced (BLOCK, not WARN)
+    writeFileSync(join(env.repo, "src", "app.js"), "export const x = 7;\n", "utf8");
+    gitIn(env.repo, ["commit", "-qam", "unverified edit"]);
+    const headRefRes = runJigu(env.repo, env.stateDir, ["guard", "pre-push", "--ref", "HEAD", "--json"]);
+    assert.equal(headRefRes.rc, 1);
+    assert.equal((JSON.parse(headRefRes.stdout) as { decision: string }).decision, "BLOCK");
+
+    // 2. --no-verify suggests 'git push' (not 'jigu gate')
+    const nv = runJigu(env.repo, env.stateDir, ["guard", "pre-push", "--no-verify", "--json"]);
+    assert.equal(nv.rc, 1);
+    assert.equal((JSON.parse(nv.stdout) as { next: string }).next, "git push");
+
+    // 3. pr-create (non-draft) is enforced; pr-create-draft warns only
+    assert.equal(runJigu(env.repo, env.stateDir, ["guard", "pre-push", "--action", "pr-create", "--json"]).rc, 1);
+    const draft = runJigu(env.repo, env.stateDir, ["guard", "pre-push", "--action", "pr-create-draft", "--json"]);
+    assert.equal(draft.rc, 0);
+    assert.equal((JSON.parse(draft.stdout) as { results: Array<{ decision: string }> }).results[0]?.decision, "WARN");
+
+    // 4. Deleting .jigu/gates.json in a commit is blocked as gates_config_deleted (not UNGATED_PUSH)
+    gitIn(env.repo, ["rm", "-q", "-r", ".jigu"]);
+    gitIn(env.repo, ["commit", "-qm", "delete gates config"]);
+    const delSha = gitIn(env.repo, ["rev-parse", "HEAD"]);
+    const delGuard = runJigu(env.repo, env.stateDir, ["guard", "pre-push", "--stdin", "--json"], {
+      input: `refs/heads/main ${delSha} refs/heads/main ${baseSha}\n`,
+    });
+    assert.equal(delGuard.rc, 1, delGuard.stdout || delGuard.stderr);
+    assert.equal((JSON.parse(delGuard.stdout) as { reason: string }).reason, "gates_config_deleted");
   } finally {
     env.cleanup();
   }

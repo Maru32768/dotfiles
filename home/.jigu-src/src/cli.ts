@@ -3,7 +3,7 @@ import { cmdCheck } from "./commands/check.ts";
 import { cmdDoctor } from "./commands/doctor.ts";
 import { cmdFriction } from "./commands/friction.ts";
 import { cmdGate } from "./commands/gate.ts";
-import { cmdGuard } from "./commands/guard.ts";
+import { cmdGuard, type GuardAction } from "./commands/guard.ts";
 import { cmdInit } from "./commands/init.ts";
 import { cmdReport } from "./commands/report.ts";
 import { cmdSetup } from "./commands/setup.ts";
@@ -14,11 +14,11 @@ import { JiguExitError } from "./errors.ts";
 
 const USAGE = [
   "Usage: jigu <init|gate|check|guard|check-push|status|state|skip|setup|doctor|friction|report> [options]",
-  "  jigu init       [--run-id <id>] [--stack <id>] [--base <sha>] [--spec <file>] [--risk low|medium|high] [--max-retries <n>] [--approve-acceptance-change] [--json]",
+  "  jigu init       [--run-id <id>] [--stack <id>] [--base <sha>] [--spec <file>] [--risk low|medium|high] [--max-retries <n>] [--cmd name=cmd] [--approve-acceptance-change] [--json]",
   "  jigu gate       [--run-id <id>] [--base <sha>] [--spec <file>] [--cmd name=cmd] [--approve-acceptance-change] [--json]",
   "  jigu check      [--run-id <id>] [--base <sha>] [--spec <file>] [--cmd name=cmd] [--json]",
-  "  jigu guard      pre-push [--action push|pr-ready|pr-merge] [--ref <ref>] [--sha <sha>] [--remote-sha <sha>] [--no-verify] [--stdin] [--fail-open] [--json]",
-  "  jigu check-push [--action push|pr-ready|pr-merge] [--ref <ref>] [--sha <sha>] [--remote-sha <sha>] [--no-verify] [--stdin] [--fail-open] [--json]",
+  "  jigu guard      pre-push [--action push|pr-create|pr-create-draft|pr-ready|pr-merge] [--remote <name>] [--ref <ref>] [--sha <sha>] [--remote-sha <sha>] [--no-verify] [--peek-skip] [--stdin] [--fail-open] [--json]",
+  "  jigu check-push [--action push|pr-create|pr-create-draft|pr-ready|pr-merge] [--remote <name>] [--ref <ref>] [--sha <sha>] [--remote-sha <sha>] [--no-verify] [--peek-skip] [--stdin] [--fail-open] [--json]",
   "  jigu status     [--run-id <id>] [--brief] [--json]",
   "  jigu state      <run_id> <RUNNING|GATED|BLOCKED|WAITING_HUMAN|READY_TO_LAND|LANDED|ABORTED> [--reason <text>]",
   "  jigu skip       --reason <text> [--json]",
@@ -37,10 +37,10 @@ function parsePositiveInt(raw: string | undefined, fallback: number, flagName: s
   return n;
 }
 
-function parseGuardAction(raw: string | undefined): "push" | "pr-ready" | "pr-merge" {
+function parseGuardAction(raw: string | undefined): GuardAction {
   if (!raw || raw === "push") return "push";
-  if (raw === "pr-ready" || raw === "pr-merge") return raw;
-  throw new Error(`Invalid --action: ${raw}. Allowed: push, pr-ready, pr-merge`);
+  if (raw === "pr-create" || raw === "pr-create-draft" || raw === "pr-ready" || raw === "pr-merge") return raw;
+  throw new Error(`Invalid --action: ${raw}. Allowed: push, pr-create, pr-create-draft, pr-ready, pr-merge`);
 }
 
 function runGuardSubcommand(cwd: string, args: string[]): number {
@@ -48,10 +48,12 @@ function runGuardSubcommand(cwd: string, args: string[]): number {
     args,
     options: {
       action: { type: "string" },
+      remote: { type: "string" },
       ref: { type: "string" },
       sha: { type: "string" },
       "remote-sha": { type: "string" },
       "no-verify": { type: "boolean", default: false },
+      "peek-skip": { type: "boolean", default: false },
       stdin: { type: "boolean", default: false },
       "fail-open": { type: "boolean", default: false },
       json: { type: "boolean", default: false },
@@ -60,10 +62,12 @@ function runGuardSubcommand(cwd: string, args: string[]): number {
   });
   return cmdGuard(cwd, {
     action: parseGuardAction(values.action),
+    remote: values.remote,
     ref: values.ref,
     sha: values.sha,
     remoteSha: values["remote-sha"],
     noVerify: Boolean(values["no-verify"]),
+    peekSkip: Boolean(values["peek-skip"]),
     fromStdin: Boolean(values.stdin),
     failOpen: Boolean(values["fail-open"]),
     asJson: Boolean(values.json),
