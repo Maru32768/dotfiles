@@ -123,6 +123,33 @@ else
   pass "pre-commit: docs/review-*配下へのrename(非ASCII名)を止める"
 fi
 
+# --- pre-commit: chain-local forwards to repo-local .git/hooks/pre-commit ---
+repo_chain="$work/chain-repo"
+make_repo "$repo_chain" "git@github.com:Maru32768/marulabs-knowledge.git"
+cat > "$repo_chain/.git/hooks/pre-commit" <<'EOF'
+#!/usr/bin/env bash
+if git diff --cached --name-only | grep -qx 'blocked.txt'; then
+  echo "local pre-commit blocked" >&2
+  exit 1
+fi
+exit 0
+EOF
+chmod +x "$repo_chain/.git/hooks/pre-commit"
+printf 'ok\n' > "$repo_chain/ok.txt"
+git -C "$repo_chain" add ok.txt
+if (cd "$repo_chain" && bash "$pre_commit" >/dev/null 2>&1); then
+  pass "pre-commit: chain-local経由のローカルフック(許可)が通る"
+else
+  fail "pre-commit: chain-local経由のローカルフック(許可)が誤って失敗した"
+fi
+printf 'bad\n' > "$repo_chain/blocked.txt"
+git -C "$repo_chain" add blocked.txt
+if (cd "$repo_chain" && bash "$pre_commit" >/dev/null 2>&1); then
+  fail "pre-commit: chain-local経由のローカルフック(拒否)が止めない"
+else
+  pass "pre-commit: chain-local経由のローカルフック(拒否)が止める"
+fi
+
 if [ "$failures" -gt 0 ]; then
   printf '\n%s件の問題があります\n' "$failures"
   exit 1

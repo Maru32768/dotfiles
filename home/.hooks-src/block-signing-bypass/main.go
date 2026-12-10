@@ -1,8 +1,8 @@
-// block-signing-bypass は Claude Code、Codex、Antigravity の PreToolUse フック。
-// エージェントが git コミットの署名を回避するのを止める。
+// block-signing-bypassはClaude Code、Codex、AntigravityのPreToolUseフック。
+// エージェントがgitコミットの署名やgitフックを回避するのを止める。
 //
-// ツール呼び出しの JSON を標準入力で受け取り、署名を無効化・差し替えする操作や、
-// git commit を通らないコミット作成を拒否する。
+// ツール呼び出しのJSONを標準入力で受け取り、署名やフックを無効化･差し替えする操作や、
+// git commitを通らないコミット作成を拒否する。
 // 入力 JSON の形から Claude Code / Codex (snake_case) と Antigravity (toolCall) を判別し、
 // それぞれの形式に合わせて結果を標準出力へ返す。
 // コマンド文字列の照合なので全ての回避方法は防げない。禁止フラグに言及しただけの
@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	signingKey    = `(?:commit\.gpgsign|tag\.gpgsign|tag\.forcesignannotated|rebase\.gpgsign|gpg\.[a-z0-9.]+|user\.signingkey|include\.path|includeif\..+?\.path)`
+	signingKey    = `(?:commit\.gpgsign|tag\.gpgsign|tag\.forcesignannotated|rebase\.gpgsign|gpg\.[a-z0-9.]+|user\.signingkey|core\.hookspath|include\.path|includeif\..+?\.path)`
 	gitConfigFile = `(?:\.gitconfig(?:\.local)?|\.git[/\\]config|\.config[/\\]git[/\\]config)`
 )
 
@@ -30,8 +30,9 @@ var commandRules = []struct {
 }{
 	{regexp.MustCompile(`(?i)--no-gpg-sign\b`), "--no-gpg-sign"},
 	{regexp.MustCompile(`(?im)--no-sign(?:\s|$)`), "--no-sign"},
+	{regexp.MustCompile(`(?i)--no-verify\b`), "--no-verify"},
 	{regexp.MustCompile(`(?im)(?:^|[\s'"])(?:-c|--config-env)[=\s]+['"]?` + signingKey),
-		"a signing setting overridden with -c or --config-env"},
+		"a signing or hook setting overridden with -c or --config-env"},
 	{regexp.MustCompile(`(?i)\bGIT_CONFIG\w*=`), "a GIT_CONFIG_* environment override"},
 	{regexp.MustCompile(`(?i)\b(?:HOME|XDG_CONFIG_HOME)=\S*[^;&|\n]*\bgit\b`),
 		"git run with a different config home"},
@@ -59,15 +60,154 @@ func commandProblem(command string) string {
 			return rule.label
 		}
 	}
+	for _, words := range splitShellCommands(command) {
+		if hasCommitShortNoVerify(words) {
+			return "git commit -n (--no-verify)"
+		}
+	}
 	for _, part := range commandSeparator.Split(command, -1) {
 		if !configCall.MatchString(part) || !hasSigningKey.MatchString(part) || configRead.MatchString(part) {
 			continue
 		}
 		if configValue.MatchString(part) || configRemove.MatchString(part) {
-			return "a signing setting changed with git config"
+			return "a signing or hook setting changed with git config"
 		}
 	}
 	return ""
+}
+
+// クォートを考慮してコマンド区切り(; | & 改行 括弧)ごとに単語列へ分割する。
+func splitShellCommands(s string) [][]string {
+	var cmds [][]string
+	var words []string
+	var cur strings.Builder
+	inToken := false
+	quote := byte(0)
+
+	flushWord := func() {
+		if inToken {
+			words = append(words, cur.String())
+			cur.Reset()
+			inToken = false
+		}
+	}
+	flushCmd := func() {
+		flushWord()
+		if len(words) > 0 {
+			cmds = append(cmds, words)
+			words = nil
+		}
+	}
+
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if quote != 0 {
+			if quote == '"' && c == '\\' && i+1 < len(s) && (s[i+1] == '"' || s[i+1] == '\\') {
+				i++
+				cur.WriteByte(s[i])
+			} else if c == quote {
+				quote = 0
+			} else {
+				cur.WriteByte(c)
+			}
+			continue
+		}
+		switch c {
+		case ' ', '\t', '\r':
+			flushWord()
+		case ';', '|', '&', '\n', '(', ')':
+			flushCmd()
+		case '\'', '"':
+			quote = c
+			inToken = true
+		case '\\':
+			inToken = true
+			if i+1 < len(s) && (s[i+1] == ' ' || s[i+1] == '\'' || s[i+1] == '"' || s[i+1] == ';' || s[i+1] == '|' || s[i+1] == '&') {
+				i++
+				cur.WriteByte(s[i])
+			} else {
+				cur.WriteByte(c)
+			}
+		default:
+			inToken = true
+			cur.WriteByte(c)
+		}
+	}
+	flushCmd()
+	return cmds
+}
+
+func isGitBinary(tok string) bool {
+	base := tok
+	if idx := strings.LastIndexAny(base, `/\`); idx >= 0 {
+		base = base[idx+1:]
+	}
+	lower := strings.ToLower(base)
+	return lower == "git" || lower == "git.exe"
+}
+
+func hasCommitShortNoVerify(words []string) bool {
+	i := 0
+	for i < len(words) {
+		if isGitBinary(words[i]) {
+			i++
+			break
+		}
+		i++
+	}
+	if i >= len(words) {
+		return false
+	}
+	// gitのグローバルオプションを飛ばしてサブコマンド位置まで進める。
+	for i < len(words) {
+		w := words[i]
+		if !strings.HasPrefix(w, "-") {
+			break
+		}
+		switch w {
+		case "-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--attr-source":
+			i += 2
+		default:
+			i++
+		}
+	}
+	if i >= len(words) || !strings.EqualFold(words[i], "commit") {
+		return false
+	}
+	for i++; i < len(words); i++ {
+		w := words[i]
+		if w == "--" {
+			break
+		}
+		if strings.HasPrefix(w, "--") {
+			if !strings.Contains(w, "=") {
+				switch w {
+				case "--message", "--file", "--reuse-message", "--reedit-message",
+					"--fixup", "--squash", "--author", "--date", "--cleanup",
+					"--trailer", "--pathspec-from-file", "--template":
+					i++
+				}
+			}
+			continue
+		}
+		if !strings.HasPrefix(w, "-") || len(w) < 2 {
+			continue
+		}
+		for j := 1; j < len(w); j++ {
+			switch w[j] {
+			case 'n':
+				return true
+			case 'm', 'F', 'C', 'c', 't':
+				if j == len(w)-1 {
+					i++
+				}
+				j = len(w)
+			case 'u', 'S':
+				j = len(w)
+			}
+		}
+	}
+	return false
 }
 
 func fileProblem(path string) string {
@@ -135,8 +275,8 @@ func extractPatchTexts(input hookInput) []string {
 }
 
 func denyReason(problem string) string {
-	return "Blocked: " + problem + ". Commit signing must not be bypassed. " +
-		"Report the signing error to the user and let them sign or decide."
+	return "Blocked: " + problem + ". Commit signing and git hooks must not be bypassed. " +
+		"Report the error to the user and let them handle or decide."
 }
 
 func run(stdin io.Reader, stdout io.Writer) error {
