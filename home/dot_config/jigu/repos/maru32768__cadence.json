@@ -1,0 +1,58 @@
+{
+  "default_gates": [
+    {
+      "name": "common-and-format",
+      "cmd": ["./gradlew", "-Pcadence.typedNms=false", "spotlessCheck", ":common:test"]
+    }
+  ],
+  "path_addons": [
+    {
+      "name": "errorprone-checks",
+      "patterns": ["errorprone-checks/**"],
+      "cmd": ["./gradlew", "-Pcadence.typedNms=false", ":errorprone-checks:test"]
+    },
+    {
+      "name": "spigot-test",
+      "patterns": ["spigot/**", "spigot-testing/**", "common/src/bukkit/**", "common-testing/src/bukkitTest/**"],
+      "cmd": ["./gradlew", "-Pcadence.typedNms=false", ":spigot:test", ":spigot-testing:test"]
+    },
+    {
+      "name": "paper-test",
+      "patterns": [
+        "paper/**",
+        "paper-testing/**",
+        "common/src/bukkit/**",
+        "common/src/adventure/**",
+        "common-testing/src/bukkitTest/**"
+      ],
+      "cmd": ["./gradlew", "-Pcadence.typedNms=false", ":paper:test", ":paper-testing:test"]
+    },
+    {
+      "name": "velocity-test",
+      "patterns": ["velocity/**", "velocity-testing/**", "common/src/adventure/**"],
+      "cmd": ["./gradlew", "-Pcadence.typedNms=false", ":velocity:test", ":velocity-testing:test"]
+    },
+    {
+      "name": "kotlin-test",
+      "patterns": ["common-kotlin/**", "spigot-kotlin/**", "paper-kotlin/**", "velocity-kotlin/**"],
+      "cmd": [
+        "./gradlew",
+        "-Pcadence.typedNms=false",
+        ":common-kotlin:test",
+        ":spigot-kotlin:test",
+        ":paper-kotlin:test",
+        ":velocity-kotlin:test"
+      ]
+    },
+    {
+      "name": "examples-test",
+      "patterns": ["examples/**"],
+      "cmd": ["./gradlew", "-Pcadence.typedNms=false", ":examples:test"]
+    }
+  ],
+  "protected_acceptance_tests": [
+    "examples/src/test/**",
+    "spigot-testing/src/test/java/dev/marulabs/cadence/argument/ArgumentCoverageTest.java",
+    "paper-testing/src/test/java/dev/marulabs/cadence/argument/ArgumentCoverageTest.java"
+  ]
+}
