@@ -1,0 +1,15 @@
+{
+  "core": [
+    "typespec/**",
+    "server/src/main/kotlin/**",
+    "server/src/main/resources/db/migrations/**",
+    "edge/og-worker.js",
+    "GLOSSARY.md",
+    "docs/adr/**"
+  ],
+  "generated": [
+    "api/openapi.yaml",
+    "web/src/generated/**",
+    "server/src/generated/**"
+  ]
+}

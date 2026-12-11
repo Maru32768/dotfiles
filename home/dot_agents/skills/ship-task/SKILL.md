@@ -11,13 +11,13 @@ description: 直交6属性の適応型ルーティングで必要な上流Skill�
 
 ## 再開するとき
 
-1. スライス表と、0で言い直した完了条件を読む(issueか、issueが無ければ会話)。状態が｢着地済み｣でない最初のスライスが、今のスライス。そのPRがマージされていれば着地済みにする。開いたPRは、先に`references/after-pr.md`を1巡する。直していない失敗と利用者の答え待ちが無く、レビューだけを待っていれば、ブランチの列が埋まっている次のスライスを今のスライスにする。別のセッションで続けていて見つからなければ、前の報告の表と完了条件を利用者に尋ねる。表が無ければ、スライスは1つ
-2. そのスライスのブランチと`git log`、検証台帳から、どの段にいるかを決める。review-loopの台帳を使う場合、最後の`- 終了:`の行のSHAがブランチ先端の祖先で(`git merge-base --is-ancestor <SHA> <ブランチ>`)、その後に足されたのがマージコミットだけ(`git log --first-parent --no-merges <SHA>..<ブランチ>`が空)ならレビューは終わっている。SHAの後にマージがあれば、着地に進む前に`evidence.sh <台帳のディレクトリ>/evidence.tsv check <名前...>`で記録が今のツリーのものかを確かめ、`STALE`と`MISSING`は回し直す。SHAが祖先でないかマージでないコミットが足されていれば検証を回し直す。終了の行が無ければ、その台帳のパスを渡して続ける
+1. 親/子issue(段1〜2は`references/issues.md`の信頼境界と状態導出で読む。issueが無ければ会話)から、未着地(中止を除く)の最初のスライスを今のスライスにする。段1〜2でGitHub由来の`--spec`スナップショットを使う場合は最新本文と照合し、本文に差分があれば止めて再承認を取る。開いたPRは先に`references/after-pr.md`を1巡する。直していない失敗と利用者の答え待ちが無く、レビューだけを待っていれば、次の依存先スライスへ進める。別のセッションで続けていて見つからなければ、前の報告の表と完了条件を利用者に尋ねる。表が無ければ、スライスは1つ
+2. そのスライスのブランチ(`references/issues.md`の命名規約)と`git log`、`jigu status`から、どの段にいるかを決める。旧`review-loop`の台帳を使う場合、最後の`- 終了:`の行のSHAがブランチ先端の祖先で(`git merge-base --is-ancestor <SHA> <ブランチ>`)、その後に足されたのがマージコミットだけ(`git log --first-parent --no-merges <SHA>..<ブランチ>`が空)ならレビュー済み。SHAの後にマージがあれば着地前に`evidence.sh <台帳のディレクトリ>/evidence.tsv check <名前...>`を確かめ、`STALE`と`MISSING`は回し直す。SHAが祖先でないかマージでないコミットが足されていれば検証を回し直し、終了の行が無ければ台帳のパスを渡して続ける
 3. push、PRの作成、issueの更新の前に、GitHubの今の状態を読む。前の実行が途中まで進めていることがある
 
 ## 0. 起点と直交6属性の判定(Track A)
 
-`gh issue view <N>`で完了条件･未決事項･blocked byを読む(issueが無ければ依頼を起点にする)。T3 Code環境(`orchestrator_capabilities`･`delegate_task`が利用可能)なら、着手時に`references/t3-orchestration.md`を読み、`orchestrator_capabilities`で有効なプロバイダ構成(個人: Neon親実装+異ファミリーレビュー / 業務等Antigravity無効: Claude親+利用可能なレビューモデル)を確定する。次に、以下の**直交6属性**を判定し、該当する上流Skillだけを足し算で起動する。
+`gh issue view <N>`で完了条件･未決事項･blocked byを読む(信頼境界と段0/1/2の判定は`references/issues.md`、領域区分`Core`/`Peripheral`は`references/comprehension.md`に従う。issueが無ければ依頼を起点にする)。T3 Code環境(`orchestrator_capabilities`･`delegate_task`が利用可能)なら、着手時に`references/t3-orchestration.md`を読み、`orchestrator_capabilities`で有効なプロバイダ構成(個人: Neon親実装+異ファミリーレビュー / 業務等Antigravity無効: Claude親+利用可能なレビューモデル)を確定する。次に、以下の**直交6属性**を判定し、該当する上流Skillだけを足し算で起動する。
 
 | 属性 | 低 | 中 | 高 |
 |---|---|---|---|
@@ -50,8 +50,9 @@ description: 直交6属性の適応型ルーティングで必要な上流Skill�
 
 スライスは、単独で検証でき、単独で着地させてよい変更。分け方とスライス表の列は`references/slicing.md`にある。
 
-- 1つのスライスで済むなら、この段は1行で終える。
-- 2つ以上ならスライス表を作り、承認を1回取ってからissueに書く(承認はスライスブランチのpushとPR作成を含む)。
+- 1つのスライスで済むなら、この段は1行で終える(段1は既存issueを再利用するか、無ければ完了条件の承認後に単独issueを起票して`--spec`スナップショットを固定する)。
+- 2つ以上ならスライス表を作り、承認を1回取ってから`references/issues.md`のとおり親(既存issueがあれば再利用)/子issueを起票し、`--spec`スナップショットを固定する(承認はスライスブランチのpushとPR作成を含む)。
+- 段1〜2で`Core`領域に触れるスライスは、承認時に利用者の事前予測を1〜2行だけ任意で取る(`references/comprehension.md`)。
 - 着地の型を3の表から決める。チームのPRなら`references/team-prs.md`に従う。
 - 境界が見えないときは、使い捨ての`prototype`/spikeで端から端まで通してから分ける(spikeのコードは着地させない)。
 
@@ -60,11 +61,11 @@ description: 直交6属性の適応型ルーティングで必要な上流Skill�
 1. **実装。** `impl-discipline`と必要に応じ`tdd`･`ponytail`(実装担当限定)を使い、単一エージェント逐次で実装と補助テスト作成まで進める。T3 Code環境でのモデル選定と重要ロジックの並列比較(`arena`)は`references/t3-orchestration.md`に従う。契約を共有する並列書き込みはしない。
    - **上流への逆戻りルール**: 実装中に設計や技術的前提の崩壊が判明したら、独断で仕様や承認済み受け入れテストを書き換えない。即座に止めて0(Track A)へ戻り、仕様とオラクルを更新して再承認を取ってから再開する。
 2. **完了条件の突き合わせと実機検証。** 完了条件ごとに満たした証拠(テスト名か実行コマンドと結果)を確かめる。OS･UI･PDFなどモックと実機が乖離する領域は、リポジトリの`verify`スキルまたは実機コマンドで実物を動かして確認し、UIやCSSの変更では実画面のスクリーンショット目視またはレイアウト自動検査も行う。
-3. **検証と読取専用レビュー。** 下流ゲートは決定論CLIの`jigu`を通す(`.jigu/gates.json`が無いリポジトリは`jigu setup`で雛形を作るか、`--cmd`で実行する)。
+3. **検証と読取専用レビュー。** 下流ゲートは決定論CLIの`jigu`を通す(`.jigu/gates.json`が無いリポジトリは`jigu setup`で雛形を作るか、`--cmd`で実行する)。段1〜2では`references/issues.md`の書式で`jigu init`へ`--stack`/`--run-id`/`--spec`を紐づけ、GitHub由来スナップショットは`jigu gate`前に最新本文との差分が無いことを確かめる。
    - **`jigu`の自律操作と人間承認の境界**: スライスの着手〜着地での`jigu init`→`jigu gate`→`jigu check`、再開時の`jigu status`、摩擦記録の`jigu friction`、振り返りの`jigu report`はエージェントが自律で実行する(`LANDED`は`origin/HEAD`へ反映後の次回実行で自動遷移する)。一方、`exit 3`(`WAITING_HUMAN`)からの`jigu state <id> RUNNING`によるリセット、`exit 4`時の`jigu gate --approve-acceptance-change`･`jigu init --approve-acceptance-change`、および非常迂回の`jigu skip --reason`はエージェントが独断で実行せず、必ず止まって人間に確認を取る。`exit 4`は`jigu gate`だけでなく、`jigu init`と`jigu gate`の自動initでも返る(進行中のrunがあるときや、着地後に検証していない起点へ進むとき)。起点の承認と保護テスト･ゲート設定の変更の承認は別々に1回ずつ要る。
    - レビューは白紙コンテキストの読取専用1回を基本とし(T3 Codeでは`references/t3-orchestration.md`に従い新規`delegate_task`で実行)、`Must`/`Should`のみを再現･裏取りしてから修正する(`Could`の自律修正は既定禁止)。ただし、単なる好み(`nit`)を除いた**構造･命名･重複解消のプチリファクタ候補だけ最大2〜3件**を報告の末尾に｢任意で拾える候補｣として提示し、人間が採択したものだけ別コミットで対応･任意で`jigu finding add --severity refactor`で記録する。裏取りできた`Must`/`Should`や重大な申し送りは、`jigu finding add`で1行記録する。通常リスクでは修正後の自動LLM再レビューを行わず、`jigu gate`の決定論的検証で締める(修正後の再レビューは高リスク案件のみ)。
    - 高リスク案件でもテストファイル全体を変更禁止にはせず、承認済み受け入れテストファイルの変更のみ人間再承認を必須とする。
-4. **着地。** 3の型で着地させ、スライス表の状態を更新する。
+4. **着地。** 3の型で着地させ、段1〜2は`references/issues.md`のとおり完了した子issueを閉じ、完了報告を`references/comprehension.md`の着地カード(25行以内)で置き換えてローカル記録を残す。段0では理解確認を足さず従来どおり報告する。
 
 実装途中で完了条件に無い変更が要ると分かったときやスライスを1文で言えなくなったときは、検査が通るコミット境界で切り、残りをスライス表の新しい行にする。
 

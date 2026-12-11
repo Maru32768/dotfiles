@@ -1,0 +1,20 @@
+{
+  "core": [
+    "common/src/main/java/dev/marulabs/cadence/OptionGraph.java",
+    "common/src/main/java/dev/marulabs/cadence/CommandTree.java",
+    "common/src/main/java/dev/marulabs/cadence/CommandRunner.java",
+    "common/src/main/java/dev/marulabs/cadence/CommandScheduler.java",
+    "common/src/main/java/dev/marulabs/cadence/CommandBuilder.java",
+    "common/src/main/java/dev/marulabs/cadence/CommonCommand.java",
+    "common/src/main/java/dev/marulabs/cadence/CommonCommandContext.java",
+    "common/src/main/java/dev/marulabs/cadence/CommonArgument.java",
+    "common/src/main/java/dev/marulabs/cadence/branch/**",
+    "common/src/main/java/dev/marulabs/cadence/annotation/**",
+    "errorprone-checks/**",
+    "docs/design/**"
+  ],
+  "generated": [
+    "nms/*/src/main/java/dev/marulabs/cadence/internal/nms/typed/**",
+    "spigot/src/main/java/dev/marulabs/cadence/internal/nms/TypedNmsModules.java"
+  ]
+}
