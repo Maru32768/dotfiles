@@ -76,7 +76,7 @@ flowchart LR
 
 プロンプトに書くだけではエージェントが`jigu`を呼び忘れるため、2つの自動配線を持つ。
 
-- **着地前の関所**: グローバルGit `pre-push`フック(`~/.config/git/hooks/pre-push`)と、3ハーネス(Claude Code･Codex･Antigravity)共通のGoフック`jigu-guard`(`PreToolUse`)が、`.jigu/gates.json`を持つリポジトリへの**デフォルトブランチpush、`git push --no-verify`、`gh pr ready`、`gh pr merge`**を検査する。対象コミットのツリーIDが同一リポジトリ(`git --git-common-dir`一致、別worktreeのrunも含む)の通過済み`verified_tree`と一致しなければ`exit 1`で止め、次に打つコマンドを1行で返す。作業ブランチpushとDraft PRは警告と記録に留め、未導入リポジトリは`UNGATED_PUSH`として記録して通す。ツール自身の障害時は`--fail-open`で警告のみとし、`--no-verify`の常態化を防ぐ。
+- **着地前の関所**: グローバルGit `pre-push`フック(`~/.config/git/hooks/pre-push`)と、3ハーネス(Claude Code･Codex･Antigravity)共通のGoフック`jigu-guard`(`PreToolUse`)が、`.jigu/gates.json`を持つリポジトリへの**デフォルトブランチpush、`git push --no-verify`、Draftでない`gh pr create`、`gh pr ready`、`gh pr merge`**を検査する。対象コミットのツリーIDが同一リポジトリ(`git --git-common-dir`一致、別worktreeのrunも含む)の通過済み`verified_tree`と一致しなければ`exit 1`で止め、次に打つコマンドを1行で返す。作業ブランチpushとDraft PRは警告と記録に留め、未導入リポジトリは`UNGATED_PUSH`として記録して通す。ツール自身の障害時は`--fail-open`で警告のみとし、`--no-verify`の常態化を防ぐ。
 - **セッション開始時の状態注入**: Claude Code / Codexの`SessionStart`とAntigravityの`PreInvocation`(会話･作業ディレクトリごとに1回)で`jigu status --brief`を文脈へ注入し、導入済みゲートと次のコマンド(`next`)を事実として渡す。
 - **自動`LANDED`**: `verified_tree`が`origin/HEAD`上のコミットに現れたら、次の`status`/`gate`/`check`/`guard`実行時に自動で`LANDED`へ遷移する。
 
