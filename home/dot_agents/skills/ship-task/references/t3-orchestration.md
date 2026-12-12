@@ -6,16 +6,18 @@ T3 CodeのMCPツール(`orchestrator_capabilities`･`delegate_task`)が使え�
 
 スレッドの最初に`orchestrator_capabilities`を1回だけ呼び、`canRunChildTask: true`のプロバイダを確認する。確認できないプロバイダや無効(`Provider instance is disabled.`)なプロバイダは使わず、CLIコマンドへ無断フォールバックもしない。
 
+モデルIDは特定バージョンを固定せず、以下の**系統名パターン**の最新版を選ぶ。対象プロバイダに`omittedModels > 0`がある場合は、使う系統名で`orchestrator_capabilities(search: "<系統名>")`(例: `search: "astra"`)を引いて省略された最新版を取りこぼさないこと。
+
 | 環境パターン | 判定条件 | 親オーケストレーター | 実装担当(Track B) | 独立レビュー･上流批判 |
 |---|---|---|---|---|
-| **個人T3 Code(Antigravity有効)** | `antigravity`が有効 | Antigravity(`gemini-4-neon`, `thought_level: "high"`) | 親(`gemini-4-neon`)が単一逐次で実装。重要ロジック･難所(`arena`相当)のみ`isolation: "worktree"`で`gpt-6.2-sol`(`reasoningEffort: "high"`)や`claude-opus-5-5`と並列実装して1案採択･強み移植 | **設計批判･高リスク･大きい区切り**: `claude-fable-5-2` + `gpt-6.2-astra`(`reasoningEffort: "high"`) + `gemini-4-carbon`(`thought_level: "high"`)の3者並列。<br>**通常スライス**: `claude-fable-5-2` + `gpt-6.2-astra`の異ファミリー2名並列(設計を跨ぐ変更では`gemini-4-carbon`を追加)。Neon自身はレビュアーに使わない |
-| **業務T3 Code(Antigravity無効)** | `antigravity`が無効または不在 | Claude(`claude-opus-5-5`または`claude-fable-5-2`) | 親が単一逐次で実装(重要ロジックの並列比較や非共有スライス並列のみ`delegate_task`+`isolation: "worktree"`) | `delegate_task`(`role: "review"`)でClaude(Fable/Opus)と、有効ならCodex(`gpt-6.2-astra`)。Antigravityは起動しない |
+| **個人T3 Code(Antigravity有効)** | `antigravity`が有効 | Antigravity(最新`gemini-*-neon`, `thought_level: "high"`) | 親(最新`gemini-*-neon`)が単一逐次で実装。重要ロジック･難所(`arena`相当)のみ`isolation: "worktree"`で最新`gpt-*-sol`(`reasoningEffort: "high"`)や最新`claude-opus-*`と並列実装して1案採択･強み移植 | **設計批判･高リスク･大きい区切り**: 最新`claude-fable-*` + 最新`gpt-*-astra`(`reasoningEffort: "high"`) + 最新`gemini-*-carbon`(`thought_level: "high"`)の3者並列。<br>**通常スライス**: 最新`claude-fable-*` + 最新`gpt-*-astra`の異ファミリー2名並列(設計を跨ぐ変更では最新`gemini-*-carbon`を追加)。Neon自身はレビュアーに使わない |
+| **業務T3 Code(Antigravity無効)** | `antigravity`が無効または不在 | Claude(最新`claude-opus-*`または最新`claude-fable-*`) | 親が単一逐次で実装(重要ロジックの並列比較や非共有スライス並列のみ`delegate_task`+`isolation: "worktree"`) | `delegate_task`(`role: "review"`)でClaude(最新`claude-fable-*`/`claude-opus-*`)と、有効ならCodex(最新`gpt-*-astra`)。Antigravityは起動しない |
 | **単体CLI(非T3 Code)** | `orchestrator_capabilities`が無い | 起動元のエージェント本体 | 単一逐次実装(またはネイティブの実装サブエージェント) | ネイティブのサブエージェントと利用可能なCLI(`codex review`等) |
 
 ## 2. 委譲時のルール
 
 - **通常実装は単一逐次、並列はworktreeに限定**: 通常のスライスは親が同じ作業ツリー上で`jigu init`→`jigu gate`→`jigu check`を回しながら単一逐次で実装する。契約を共有する並列書き込みは避け、`isolation: "worktree"`による並列実装は｢完全に独立した非共有スライス｣か｢壊すと痛い中核ロジック･難所のBest-of-N比較(`arena`)｣に限定する。
-- **Neon実装は必ず異ファミリー監査で締める**: Neonは自己チェックが甘くなりがちなため単独完了にせず、通常スライスでも`claude-fable-5-2`+`gpt-6.2-astra`の読取専用レビューを通す。設計批判･高リスク･複数層を跨ぐ変更では`gemini-4-carbon`を加えた3者並列(Fable: 仕様･UX、Astra: 並行性･境界･型、Carbon: 設計整合･前提)を標準とする。
+- **Neon実装は必ず異ファミリー監査で締める**: Neonは自己チェックが甘くなりがちなため単独完了にせず、通常スライスでも最新`claude-fable-*`+最新`gpt-*-astra`の読取専用レビューを通す。設計批判･高リスク･複数層を跨ぐ変更では最新`gemini-*-carbon`を加えた3者並列(Fable: 仕様･UX、Astra: 並行性･境界･型、Carbon: 設計整合･前提)を標準とする。
 - **UI変更は実画面の見た目を確認する**: DOMテストと静的レビューだけでははみ出し･幅崩壊･無装飾ボタンを見落とす。UIやCSSを変更したスライスは、実画面のスクリーンショット目視またはレイアウト/スタイル自動検査を完了条件に含める。
 - **読取専用レビュー･上流批判は毎回新規`delegate_task`**: 既存の子スレッドへ`t3_thread_send`せず、白紙コンテキストの`delegate_task`(`role: "review"`)を起こす。対象SHA範囲と変更意図のみを渡し、親の仮説や議論ログを渡さない。`isolation: "worktree"`を使うときは未コミット変更がコピーされないため、必ずコミット後に委譲する。段1〜2で`Core`領域に触れるスライスのレビューでは、末尾に｢仕様に無く実装側が決めたこと(最大3件、`file:line`付き)｣と｢境界挙動の予測1問＋根拠リンク最大2本｣を添えるよう指示し、着地カード(`references/comprehension.md`)の素材に使う(追加エージェントは増やさない)。
 - **小修正は親が直接直す**: レビューで見つかった数行の明確な修正は新しい実装`delegate_task`を起こさず、親が直接直して`jigu gate`で検証する。
