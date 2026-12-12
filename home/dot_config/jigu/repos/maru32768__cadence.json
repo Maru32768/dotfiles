@@ -50,7 +50,7 @@
       "cmd": ["./gradlew", "-Pcadence.typedNms=false", ":examples:test"]
     }
   ],
-  "protected_acceptance_tests": [
+  "audit_paths": [
     "examples/src/test/**",
     "spigot-testing/src/test/java/dev/marulabs/cadence/argument/ArgumentCoverageTest.java",
     "paper-testing/src/test/java/dev/marulabs/cadence/argument/ArgumentCoverageTest.java"

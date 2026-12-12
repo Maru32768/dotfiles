@@ -1,18 +1,5 @@
 import { z } from "zod";
 
-export const RUN_STATUSES = [
-  "RUNNING",
-  "GATED",
-  "BLOCKED",
-  "WAITING_HUMAN",
-  "READY_TO_LAND",
-  "LANDED",
-  "ABORTED",
-] as const;
-
-export type RunStatus = (typeof RUN_STATUSES)[number];
-export const RunStatusSchema = z.enum(RUN_STATUSES);
-
 export type GateOutcome = "PASS" | "TEST_FAILED" | "ENV_BLOCKED" | "FLAKY_WARNING";
 
 export const GateSpecSchema = z.object({
@@ -28,16 +15,28 @@ export const PathAddonSpecSchema = z.object({
   envBlockedExitCodes: z.array(z.number().int()).optional(),
 });
 
+export const IntegrityConfigSchema = z
+  .object({
+    ignore_paths: z.array(z.string().min(1)).optional(),
+  })
+  .strict();
+
+export const BUILTIN_INTEGRITY_GATE = "integrity";
+
 export const RepoGatesConfigSchema = z
   .object({
     default_gates: z.array(GateSpecSchema).optional(),
     path_addons: z.array(PathAddonSpecSchema).optional(),
-    protected_acceptance_tests: z.array(z.string().min(1)).optional(),
+    audit_paths: z.array(z.string().min(1)).optional(),
+    integrity: IntegrityConfigSchema.optional(),
   })
   .strict()
   .superRefine((cfg, ctx) => {
     const seen = new Set<string>();
     for (const g of [...(cfg.default_gates ?? []), ...(cfg.path_addons ?? [])]) {
+      if (g.name === BUILTIN_INTEGRITY_GATE) {
+        ctx.addIssue({ code: "custom", message: `Reserved gate name: ${BUILTIN_INTEGRITY_GATE}` });
+      }
       if (seen.has(g.name)) ctx.addIssue({ code: "custom", message: `Duplicate gate name: ${g.name}` });
       seen.add(g.name);
     }
@@ -48,26 +47,42 @@ export type RepoGatesConfig = z.infer<typeof RepoGatesConfigSchema>;
 export interface GateSpec {
   name: string;
   cmd: string[];
-  kind: "default" | "addon" | "cli";
+  kind: "builtin" | "default" | "addon" | "cli";
   envBlockedExitCodes?: number[];
 }
 
-export interface RunRow {
-  run_id: string;
-  stack_id: string | null;
+export interface OracleEntry {
+  path: string;
+  additions: number;
+  deletions: number;
+}
+
+export interface OracleDiff {
+  added: OracleEntry[];
+  modified: OracleEntry[];
+  deleted: OracleEntry[];
+}
+
+export interface DiffSummary {
+  total_files: number;
+  additions: number;
+  deletions: number;
+  dirty_worktree: boolean;
+}
+
+export interface VerificationRow {
+  id: number;
   repo_root: string;
   git_common_dir: string | null;
   branch: string;
   base_sha: string;
-  status: RunStatus;
-  spec_path: string | null;
-  spec_hash: string;
+  head_sha: string;
+  tree_hash: string;
+  input_fingerprint: string;
   gate_def_hash: string;
-  cli_cmds_json: string | null;
-  risk: string;
-  retry_count: number;
-  max_retries: number;
-  owner_pid: number;
+  passed_gates_json: string;
+  oracle_diff_json: string;
+  diff_summary_json: string;
+  dirty_worktree: number;
   created_at: string;
-  updated_at: string;
 }

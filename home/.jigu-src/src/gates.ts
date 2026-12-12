@@ -1,14 +1,38 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, type Stats } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import picomatch from "picomatch";
 import { sha256 } from "./fingerprint.ts";
 import { changedFilesSince, git, repoExternalSlugs } from "./git.ts";
-import { RepoGatesConfigSchema, type GateSpec, type RepoGatesConfig } from "./types.ts";
+import { BUILTIN_INTEGRITY_GATE, RepoGatesConfigSchema, type GateSpec, type RepoGatesConfig } from "./types.ts";
 
 const ENV_BLOCKED_RE =
   /(ECONNREFUSED|EADDRINUSE|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|Cannot connect to the Docker daemon|docker daemon is not running|not recognized as an internal or external command|command not found|ENV_BLOCKED:|auth(entication)? expired|token expired)/i;
+
+export function isTestPath(filePath: string): boolean {
+  const norm = filePath.replace(/\\/g, "/");
+  const base = basename(norm);
+  return (
+    /(^|\/)(tests?|__tests__|e2e|spec|specs)\//.test(norm) ||
+    /[._-](test|spec)\.[^/]+$/.test(norm) ||
+    /^test_.*\.py$/.test(base) ||
+    /(Test|Tests|Spec)\.(java|kt|cs)$/.test(base) ||
+    base.endsWith("_test.go")
+  );
+}
+
+export function isScriptPath(filePath: string): boolean {
+  const norm = filePath.replace(/\\/g, "/");
+  const base = basename(norm);
+  return (
+    /^(package\.json|Makefile|justfile|Justfile|mise\.toml|Taskfile\.ya?ml|tox\.ini|noxfile\.py)$/.test(base) ||
+    /\.(sh|bash|mk)$/.test(norm) ||
+    /(^|\/)scripts\//.test(norm) ||
+    norm.startsWith(".github/workflows/") ||
+    norm === ".jigu/gates.json"
+  );
+}
 
 function parseRepoConfig(raw: string, where: string): RepoGatesConfig {
   let parsedJson: unknown;
@@ -170,8 +194,12 @@ export function detectGatesConfigWeakening(
       out.push(`path_addon_patterns_reduced:${ba.name}`);
     }
   }
-  for (const bp of b.protected_acceptance_tests ?? []) {
-    if (!(w.protected_acceptance_tests ?? []).includes(bp)) out.push(`protected_pattern_removed:${bp}`);
+  for (const bp of b.audit_paths ?? []) {
+    if (!(w.audit_paths ?? []).includes(bp)) out.push(`audit_path_removed:${bp}`);
+  }
+  const baseIgnores = new Set(b.integrity?.ignore_paths ?? []);
+  for (const wi of w.integrity?.ignore_paths ?? []) {
+    if (!baseIgnores.has(wi)) out.push(`integrity_ignore_added:${wi}`);
   }
   return out;
 }
@@ -193,22 +221,25 @@ export function parseCmdArg(spec: string): GateSpec {
   if (!cmdStr) {
     throw new Error(`Empty command in --cmd: ${spec}`);
   }
+  if (name === BUILTIN_INTEGRITY_GATE) {
+    throw new Error(`Reserved gate name: ${BUILTIN_INTEGRITY_GATE}`);
+  }
   return { name, cmd: [cmdStr], kind: "cli" };
 }
 
 export interface ResolvedGates {
   gates: GateSpec[];
   gateDefHash: string;
-  gatesConfigHash: string;
-  touchedAcceptance: string[];
-  gateConfigWeakenings: string[];
+  worktree: LoadedRepoConfig;
+  baseLoad: BaseRepoConfig;
+  auditPaths: string[];
+  integrityIgnorePaths: string[];
 }
 
 export function resolveGates(top: string, baseSha: string, cliCmds: string[]): ResolvedGates {
   const worktree = loadRepoConfig(top);
   const { config, rawHash } = worktree;
   const baseLoad = loadBaseRepoConfig(top, baseSha);
-  const gateConfigWeakenings = detectGatesConfigWeakening(baseLoad, worktree);
   const changed = changedFilesSince(top, baseSha);
   const gates: GateSpec[] = [];
 
@@ -228,25 +259,38 @@ export function resolveGates(top: string, baseSha: string, cliCmds: string[]): R
   for (const c of cliCmds) {
     gates.push(parseCmdArg(c));
   }
-  // jigu check reads the latest result per gate name, so a second gate with the same name would hide the first.
+
   const seen = new Set<string>();
   for (const g of gates) {
+    if (g.name === BUILTIN_INTEGRITY_GATE) throw new Error(`Reserved gate name: ${BUILTIN_INTEGRITY_GATE}`);
     if (seen.has(g.name)) throw new Error(`Duplicate gate name: ${g.name}`);
     seen.add(g.name);
   }
 
-  // Evaluated separately so negated globs in the worktree config cannot cancel a base match.
-  const basePatterns = baseLoad.status === "ok" ? (baseLoad.config.protected_acceptance_tests ?? []) : [];
-  const worktreePatterns = config.protected_acceptance_tests ?? [];
-  const touchedAcceptance = changed.filter((f) => matchesAny(f, basePatterns) || matchesAny(f, worktreePatterns));
+  // Merge base and worktree audit_paths so a worktree edit cannot silently drop an audited pattern.
+  const baseAudit = baseLoad.status === "ok" ? (baseLoad.config.audit_paths ?? []) : [];
+  const worktreeAudit = config.audit_paths ?? [];
+  const auditPaths = [...new Set([...baseAudit, ...worktreeAudit])];
+
+  // Only honor ignore_paths already committed in base (or external config) so new ignores in the diff cannot bypass integrity.
+  const integrityIgnorePaths =
+    baseLoad.status === "ok"
+      ? (baseLoad.config.integrity?.ignore_paths ?? [])
+      : worktree.source === "external"
+        ? (config.integrity?.ignore_paths ?? [])
+        : [];
 
   const gateDefHash = sha256(
     JSON.stringify({
       repoConfigHash: rawHash,
-      resolvedGates: gates.map((g) => ({ name: g.name, cmd: g.cmd, kind: g.kind })),
+      resolvedGates: [
+        { name: BUILTIN_INTEGRITY_GATE, cmd: ["builtin:integrity"], kind: "builtin" },
+        ...gates.map((g) => ({ name: g.name, cmd: g.cmd, kind: g.kind })),
+      ],
     }),
   );
-  return { gates, gateDefHash, gatesConfigHash: rawHash, touchedAcceptance, gateConfigWeakenings };
+
+  return { gates, gateDefHash, worktree, baseLoad, auditPaths, integrityIgnorePaths };
 }
 
 function gateTimeoutMs(): number {

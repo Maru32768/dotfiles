@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync, utimesSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 
@@ -51,6 +51,19 @@ export function mergeBase(top: string, a: string, b: string): string | null {
   return res.rc === 0 && res.stdout ? res.stdout : null;
 }
 
+export function resolveDefaultBaseSha(top: string, head: string): string {
+  const remoteHead = remoteDefaultHead(top);
+  if (remoteHead) {
+    return mergeBase(top, head, remoteHead) ?? head;
+  }
+  const defBranch = defaultBranchName(top);
+  const localDef = tryResolveCommitSha(top, `refs/heads/${defBranch}`);
+  if (localDef && localDef !== head) {
+    return mergeBase(top, head, localDef) ?? head;
+  }
+  return head;
+}
+
 export function worktreeTreeHash(top: string): string {
   const idxRes = git(top, ["rev-parse", "--path-format=absolute", "--git-path", "index"]);
   if (idxRes.rc !== 0) {
@@ -94,9 +107,13 @@ function gitZ(top: string, args: string[]): string[] {
   return (res.stdout ?? "").split("\0").filter((f) => f.length > 0);
 }
 
-// --no-renames lists both sides of a move, so `git mv` of a protected file still shows the protected path.
+export function untrackedFiles(top: string): string[] {
+  return gitZ(top, ["ls-files", "--others", "--exclude-standard", "-z"]);
+}
+
+// --no-renames lists both sides of a move so moved test/config files remain visible under both paths.
 export function changedFilesSince(top: string, baseSha: string): string[] {
-  const files = new Set<string>(gitZ(top, ["ls-files", "--others", "--exclude-standard", "-z"]));
+  const files = new Set<string>(untrackedFiles(top));
   if (baseSha) {
     for (const f of gitZ(top, ["diff", "--name-only", "--no-renames", "-z", baseSha])) files.add(f);
   }
@@ -105,6 +122,147 @@ export function changedFilesSince(top: string, baseSha: string): string[] {
 
 export function changedFilesBetween(top: string, baseSha: string, targetSha: string): string[] {
   return gitZ(top, ["diff", "--name-only", "--no-renames", "-z", baseSha, targetSha]).toSorted();
+}
+
+export interface FileDiffStat {
+  path: string;
+  status: "A" | "M" | "D";
+  additions: number;
+  deletions: number;
+}
+
+function isBinaryBuffer(buf: Buffer): boolean {
+  const limit = Math.min(buf.length, 8192);
+  for (let i = 0; i < limit; i++) {
+    if (buf[i] === 0) return true;
+  }
+  return false;
+}
+
+export function readUntrackedTextLines(top: string, relPath: string): string[] | null {
+  const abs = join(top, relPath);
+  try {
+    const st = statSync(abs);
+    if (!st.isFile()) return null;
+    const buf = readFileSync(abs);
+    if (buf.length === 0) return [];
+    if (isBinaryBuffer(buf)) return null;
+    const text = buf.toString("utf8");
+    const lines = text.split(/\r?\n/);
+    if (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+    return lines;
+  } catch {
+    return null;
+  }
+}
+
+export function diffFileStatsSince(top: string, baseSha: string): FileDiffStat[] {
+  const statusMap = new Map<string, "A" | "M" | "D">();
+  const nsRes = spawnSync(
+    "git",
+    ["-C", top, "-c", "core.quotePath=false", "diff", "--no-ext-diff", "--no-renames", "--name-status", "-z", baseSha],
+    { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+  );
+  if (nsRes.status !== 0) {
+    throw new Error(`git diff --name-status failed: ${(nsRes.stderr ?? "").trim()}`);
+  }
+  const nsTokens = (nsRes.stdout ?? "").split("\0");
+  for (let i = 0; i + 1 < nsTokens.length; i += 2) {
+    const rawCode = nsTokens[i] ?? "";
+    const filePath = nsTokens[i + 1] ?? "";
+    if (!rawCode || !filePath) continue;
+    const code = rawCode[0];
+    const mapped: "A" | "M" | "D" = code === "A" ? "A" : code === "D" ? "D" : "M";
+    statusMap.set(filePath, mapped);
+  }
+
+  const statMap = new Map<string, { additions: number; deletions: number }>();
+  const numRes = spawnSync(
+    "git",
+    ["-C", top, "-c", "core.quotePath=false", "diff", "--no-ext-diff", "--no-renames", "--numstat", "-z", baseSha],
+    { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+  );
+  if (numRes.status !== 0) {
+    throw new Error(`git diff --numstat failed: ${(numRes.stderr ?? "").trim()}`);
+  }
+  for (const token of (numRes.stdout ?? "").split("\0")) {
+    if (!token) continue;
+    const m = /^(\d+|-)\t(\d+|-)\t(.+)$/.exec(token);
+    if (!m) continue;
+    const additions = m[1] === "-" ? 0 : Number.parseInt(m[1] ?? "0", 10);
+    const deletions = m[2] === "-" ? 0 : Number.parseInt(m[2] ?? "0", 10);
+    const filePath = m[3] ?? "";
+    statMap.set(filePath, { additions, deletions });
+  }
+
+  for (const rel of untrackedFiles(top)) {
+    if (statusMap.has(rel)) continue;
+    statusMap.set(rel, "A");
+    const lines = readUntrackedTextLines(top, rel);
+    statMap.set(rel, { additions: lines ? lines.length : 0, deletions: 0 });
+  }
+
+  const out: FileDiffStat[] = [];
+  for (const [path, status] of [...statusMap.entries()].toSorted((a, b) => a[0].localeCompare(b[0]))) {
+    const counts = statMap.get(path) ?? { additions: 0, deletions: 0 };
+    out.push({ path, status, additions: counts.additions, deletions: counts.deletions });
+  }
+  return out;
+}
+
+export interface DiffLineChange {
+  path: string;
+  sign: "+" | "-";
+  line: string;
+}
+
+export function diffLineChangesSince(top: string, baseSha: string): DiffLineChange[] {
+  const res = spawnSync(
+    "git",
+    ["-C", top, "-c", "core.quotePath=false", "diff", "--no-ext-diff", "--no-color", "--no-renames", "-U0", baseSha],
+    { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+  );
+  if (res.status !== 0) {
+    throw new Error(`git diff -U0 failed: ${(res.stderr ?? "").trim()}`);
+  }
+  const out: DiffLineChange[] = [];
+  let inHeader = false;
+  let oldPath = "";
+  let curPath = "";
+  for (const rawLine of (res.stdout ?? "").split(/\r?\n/)) {
+    if (rawLine.startsWith("diff --git ")) {
+      inHeader = true;
+      oldPath = "";
+      curPath = "";
+      continue;
+    }
+    if (inHeader && rawLine.startsWith("--- ")) {
+      oldPath = rawLine.slice(4).replace(/\t.*$/, "").replace(/^a\//, "");
+      continue;
+    }
+    if (inHeader && rawLine.startsWith("+++ ")) {
+      curPath = rawLine.slice(4).replace(/\t.*$/, "").replace(/^b\//, "");
+      if (curPath === "/dev/null") curPath = oldPath;
+      continue;
+    }
+    if (rawLine.startsWith("@@")) {
+      inHeader = false;
+      continue;
+    }
+    if (inHeader || !curPath) continue;
+    if (rawLine.startsWith("+") || rawLine.startsWith("-")) {
+      out.push({ path: curPath, sign: rawLine[0] as "+" | "-", line: rawLine.slice(1) });
+    }
+  }
+
+  for (const rel of untrackedFiles(top)) {
+    const lines = readUntrackedTextLines(top, rel);
+    if (!lines) continue;
+    for (const line of lines) {
+      out.push({ path: rel, sign: "+", line });
+    }
+  }
+  return out;
 }
 
 export function isAncestor(top: string, ancestorSha: string, descendantRef: string): boolean {
@@ -155,7 +313,6 @@ export function commonDir(dir: string): string | null {
   return res.rc === 0 && res.stdout ? resolve(res.stdout) : null;
 }
 
-// Runs from older versions may store only the worktree top, so linked worktrees are matched by their common git dir.
 export function sameRepository(runRoot: string, top: string, runCommonDir?: string | null): boolean {
   if (resolve(runRoot) === resolve(top)) return true;
   const targetCd = commonDir(top);
@@ -163,12 +320,6 @@ export function sameRepository(runRoot: string, top: string, runCommonDir?: stri
   if (runCommonDir && resolve(runCommonDir) === targetCd) return true;
   const a = commonDir(runRoot);
   return a !== null && a === targetCd;
-}
-
-export function treesInRange(top: string, fromExclusive: string, toInclusive: string, maxCount = 2000): string[] {
-  const res = git(top, ["log", "--format=%T", "-n", String(maxCount), `${fromExclusive}..${toInclusive}`]);
-  if (res.rc !== 0 || !res.stdout) return [];
-  return res.stdout.split(/\r?\n/).filter((line) => line.length > 0);
 }
 
 function sanitizeSlugPart(raw: string): string {
@@ -180,7 +331,6 @@ function sanitizeSlugPart(raw: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
-// Extracts a stable lowercase "owner__repo" slug from SSH or HTTPS remote URLs (e.g. git@github.com:Owner/Repo.git).
 export function parseRemoteRepoSlug(rawUrl: string): string | null {
   const trimmed = rawUrl.trim();
   if (!trimmed) return null;

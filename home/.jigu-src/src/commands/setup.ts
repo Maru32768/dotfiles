@@ -93,12 +93,10 @@ function detectRepoConfig(top: string): { config: RepoGatesConfig; detected: boo
           },
         ],
         path_addons: [],
-        protected_acceptance_tests: [".jigu/gates.json"],
       },
     };
   }
 
-  // Promote first path_addon to default_gates if there were no root default gates.
   if (defaultGates.length === 0 && pathAddons.length > 0) {
     const first = pathAddons.shift();
     if (first) {
@@ -112,7 +110,6 @@ function detectRepoConfig(top: string): { config: RepoGatesConfig; detected: boo
     config: {
       default_gates: defaultGates,
       ...(pathAddons.length > 0 ? { path_addons: pathAddons } : {}),
-      protected_acceptance_tests: [".jigu/gates.json"],
     },
   };
 }
@@ -193,16 +190,8 @@ export function cmdSetup(cwd: string, opts: SetupOptions): number {
     const res = detectRepoConfig(top);
     detected = res.detected;
     signals = res.signals;
-    const cfgToWrite: RepoGatesConfig = opts.external
-      ? {
-          ...res.config,
-          protected_acceptance_tests: (res.config.protected_acceptance_tests ?? []).filter(
-            (p) => p !== ".jigu/gates.json",
-          ),
-        }
-      : res.config;
     mkdirSync(dirname(cfgPath), { recursive: true });
-    writeFileSync(cfgPath, `${JSON.stringify(cfgToWrite, null, 2)}\n`, "utf8");
+    writeFileSync(cfgPath, `${JSON.stringify(res.config, null, 2)}\n`, "utf8");
     configStatus = detected ? "created" : "todo_created";
   }
 

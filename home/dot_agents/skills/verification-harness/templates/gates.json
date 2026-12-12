@@ -1,6 +1,5 @@
 {
   "default_gates": [
-    { "name": "tier0-guards", "cmd": ["bash", "scripts/check-tier0-guards.sh", "{base_sha}"] },
     { "name": "tier0-fast", "cmd": ["pnpm", "run", "check:fast"] },
     { "name": "tier1-unit", "cmd": ["pnpm", "run", "test"] }
   ],
@@ -22,10 +21,9 @@
       "envBlockedExitCodes": [75]
     }
   ],
-  "protected_acceptance_tests": [
+  "audit_paths": [
     "tests/acceptance/**",
     "tests/approved/__snapshots__/**",
-    "scripts/check-tier0-guards.sh",
     "package.json"
   ]
 }

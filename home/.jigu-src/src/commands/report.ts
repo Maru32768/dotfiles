@@ -4,9 +4,8 @@ export function cmdReport(sinceDays: number): number {
   const cutoff = new Date(Date.now() - sinceDays * 86_400_000).toISOString();
   const db = openDb();
   try {
-    const runsByStatus = db
-      .prepare("SELECT status, COUNT(*) AS cnt FROM runs WHERE created_at >= ? GROUP BY status")
-      .all(cutoff);
+    const verRow = db.prepare("SELECT COUNT(*) AS cnt FROM verifications WHERE created_at >= ?").get(cutoff) as
+      { cnt: number } | undefined;
     const gateStats = db
       .prepare(
         "SELECT gate_name, outcome, COUNT(*) AS cnt FROM gate_results WHERE created_at >= ? GROUP BY gate_name, outcome ORDER BY gate_name, outcome",
@@ -14,7 +13,7 @@ export function cmdReport(sinceDays: number): number {
       .all(cutoff);
     const frictions = db
       .prepare(
-        "SELECT run_id, payload_json, created_at FROM events WHERE event_type = 'FRICTION' AND created_at >= ? ORDER BY id DESC LIMIT 50",
+        "SELECT repo_root, branch, payload_json, created_at FROM events WHERE event_type = 'FRICTION' AND created_at >= ? ORDER BY id DESC LIMIT 50",
       )
       .all(cutoff);
     const guardStats = db
@@ -33,7 +32,7 @@ export function cmdReport(sinceDays: number): number {
 
     const out = {
       since_days: sinceDays,
-      runs_by_status: runsByStatus,
+      verifications_count: verRow?.cnt ?? 0,
       gate_stats: gateStats,
       guard_stats: guardStats,
       gated_push_rate: gatedPushRate,

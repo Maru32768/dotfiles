@@ -56,5 +56,5 @@
       ]
     }
   ],
-  "protected_acceptance_tests": ["e2e/**"]
+  "audit_paths": ["e2e/**"]
 }

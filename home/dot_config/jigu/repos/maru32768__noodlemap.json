@@ -32,5 +32,5 @@
       "cmd": ["npm", "run", "test:enrichment"]
     }
   ],
-  "protected_acceptance_tests": ["e2e/tests/**"]
+  "audit_paths": ["e2e/tests/**"]
 }

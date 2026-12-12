@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { arch, platform } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 
 const LOCK_CANDIDATES = [
   "package-lock.json",
@@ -19,15 +19,6 @@ export function sha256(data: string | Buffer): string {
   return createHash("sha256").update(data).digest("hex");
 }
 
-export function fileHashOrNone(filePath: string | null): string {
-  if (!filePath) return "none";
-  const abs = resolve(filePath);
-  if (!existsSync(abs)) {
-    throw new Error(`Referenced file does not exist: ${abs}`);
-  }
-  return sha256(readFileSync(abs));
-}
-
 export function lockfilesHash(top: string): string {
   const parts: string[] = [];
   for (const name of LOCK_CANDIDATES) {
@@ -42,14 +33,12 @@ export function lockfilesHash(top: string): string {
 export function computeInputFingerprint(
   treeHash: string,
   baseSha: string,
-  specHash: string,
   gateDefHash: string,
   lockHash: string,
 ): string {
   const payload = JSON.stringify({
     tree: treeHash,
     base: baseSha,
-    spec: specHash,
     gates: gateDefHash,
     locks: lockHash,
     env: { platform: platform(), arch: arch(), node: process.version },

@@ -1,34 +1,48 @@
 import { writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { artifactsDir, getRun, inTx, latestRunForRepo, nowIso, openDb, parseSavedCmds, recordEvent } from "../db.ts";
-import { computeInputFingerprint, fileHashOrNone, lockfilesHash } from "../fingerprint.ts";
-import { classifyFailure, loadRepoConfig, resolveGates, runShellOrExec } from "../gates.ts";
+import { join } from "node:path";
+import {
+  artifactsDir,
+  claimGateLock,
+  consecutiveFailuresForGate,
+  hasPriorFailureForFingerprint,
+  inTx,
+  nowIso,
+  openDb,
+  recordEvent,
+  releaseGateLock,
+} from "../db.ts";
+import { computeDiffAndOracle, formatOracleLines } from "../diff-summary.ts";
+import { computeInputFingerprint, lockfilesHash } from "../fingerprint.ts";
+import { classifyFailure, resolveGates, runShellOrExec } from "../gates.ts";
 import {
   commonDir,
   currentBranch,
   headSha,
   repoTop,
   resolveCommitSha,
-  sameRepository,
+  resolveDefaultBaseSha,
+  tryCommitTree,
   worktreeTreeHash,
 } from "../git.ts";
-import { computeNextCommand, reconcileLandedRuns } from "../reconcile.ts";
-import {
-  countConsecutiveEnvBlocked,
-  isPidAlive,
-  MAX_CONSECUTIVE_ENV_BLOCKED,
-  requiredApprovalScopes,
-} from "../state-machine.ts";
-import type { GateOutcome, RunRow, RunStatus } from "../types.ts";
-import { insertRunRecord, type InitOptions } from "./init.ts";
+import { runIntegrityCheck } from "../integrity.ts";
+import { BUILTIN_INTEGRITY_GATE, type GateOutcome } from "../types.ts";
 
-export interface GateOptions extends InitOptions {
-  approveAcceptanceChange: boolean;
+export const THRASH_FAILURE_THRESHOLD = 4;
+
+export interface GateOptions {
+  base?: string;
+  cmds?: string[];
   asJson: boolean;
 }
 
-function isTerminal(status: RunStatus): boolean {
-  return status === "LANDED" || status === "ABORTED";
+interface GateResultItem {
+  gate: string;
+  kind: string;
+  exit_code: number;
+  outcome: GateOutcome;
+  input_fingerprint: string;
+  duration_ms: number;
+  artifact_path: string;
 }
 
 export function cmdGate(cwd: string, opts: GateOptions): number {
@@ -39,173 +53,126 @@ export function cmdGate(cwd: string, opts: GateOptions): number {
   const db = openDb();
 
   try {
-    reconcileLandedRuns(db, top);
-    let run: RunRow | undefined;
-    if (opts.runId) {
-      run = getRun(db, opts.runId);
-      if (!run) throw new Error(`Unknown run_id: ${opts.runId}`);
-      if (!sameRepository(run.repo_root, top, run.git_common_dir)) {
-        throw new Error(`Run ${run.run_id} belongs to ${run.repo_root}, not to this repository (${top}).`);
-      }
-      if (isTerminal(run.status)) {
-        throw new Error(`Run ${run.run_id} is already ${run.status}; start a new run with jigu init.`);
-      }
-    } else {
-      run = latestRunForRepo(db, top, branch);
-    }
-
-    let autoInitialized = false;
-    let approvalConsumedForBase = false;
-    if (!run || isTerminal(run.status)) {
-      const created = insertRunRecord(db, cwd, opts);
-      const inserted = getRun(db, created.run.run_id);
-      if (!inserted) throw new Error(`Failed to load newly initialized run: ${created.run.run_id}`);
-      run = inserted;
-      autoInitialized = true;
-      approvalConsumedForBase = created.approvalConsumedForBase;
-    }
-    // One --approve-acceptance-change approves one thing: a base advance it paid for here leaves the diff unapproved.
-    const approved = opts.approveAcceptanceChange && !approvalConsumedForBase;
-
-    const runId = run.run_id;
-    let lockClaimed = false;
-    const claim = inTx(db, () => {
-      const fresh = getRun(db, runId);
-      if (!fresh) throw new Error(`Run disappeared: ${runId}`);
-      if (isTerminal(fresh.status)) {
-        throw new Error(`Run ${fresh.run_id} is already ${fresh.status}; start a new run with jigu init.`);
-      }
-      if (fresh.retry_count >= fresh.max_retries) return { fresh, exhausted: true };
-      if (fresh.owner_pid > 0 && fresh.owner_pid !== process.pid) {
-        if (isPidAlive(fresh.owner_pid)) {
-          throw new Error(
-            `Another jigu gate process (pid=${fresh.owner_pid}) is already running for run ${fresh.run_id}.`,
-          );
-        }
-        recordEvent(db, fresh.run_id, "RECOVERED_STALE_OWNER", {
-          previous_pid: fresh.owner_pid,
-          new_pid: process.pid,
-        });
-      }
-      db.prepare(
-        "UPDATE runs SET owner_pid = ?, git_common_dir = COALESCE(git_common_dir, ?), updated_at = ? WHERE run_id = ?",
-      ).run(process.pid, cd, nowIso(), fresh.run_id);
-      lockClaimed = true;
-      return { fresh, exhausted: false };
-    });
-    const activeRun = claim.fresh;
-
+    const { lockKey } = claimGateLock(db, top, cd, branch);
     try {
-      // Block whenever retry budget is exhausted, regardless of status manipulation
-      if (claim.exhausted) {
-        const msg = {
-          run_id: activeRun.run_id,
-          status: activeRun.status,
-          reason: "retry_limit_reached",
-          retry_count: activeRun.retry_count,
-          max_retries: activeRun.max_retries,
-          next: `jigu state ${activeRun.run_id} RUNNING --reason "<reason>"`,
-        };
-        console.log(
-          opts.asJson
-            ? JSON.stringify(msg, null, 2)
-            : `BLOCKED: run ${activeRun.run_id} reached max retries (${activeRun.retry_count}/${activeRun.max_retries}). Reset state explicitly after human review.`,
-        );
-        return 3;
-      }
-
-      if (opts.base && resolveCommitSha(top, opts.base) !== activeRun.base_sha) {
-        throw new Error(
-          `Cannot override --base on existing run ${activeRun.run_id} (fixed base_sha=${activeRun.base_sha}). Start a new run with jigu init if base changed.`,
-        );
-      }
-      const baseSha = activeRun.base_sha;
-      const specPath = opts.spec ? resolve(cwd, opts.spec) : activeRun.spec_path;
-      const specHash = fileHashOrNone(specPath);
+      const baseSha = opts.base ? resolveCommitSha(top, opts.base) : resolveDefaultBaseSha(top, head);
       const initialTree = worktreeTreeHash(top);
-      const effectiveCmds = opts.cmds ?? parseSavedCmds(activeRun.cli_cmds_json);
-      const cliCmdsJson = effectiveCmds.length > 0 ? JSON.stringify(effectiveCmds) : null;
-      const { gates, gateDefHash, gatesConfigHash, touchedAcceptance, gateConfigWeakenings } = resolveGates(
-        top,
-        baseSha,
-        effectiveCmds,
-      );
+      const headTree = tryCommitTree(top, head);
+      const dirtyWorktree = headTree !== null && initialTree !== headTree;
+
+      const resolved = resolveGates(top, baseSha, opts.cmds ?? []);
       if (worktreeTreeHash(top) !== initialTree) {
         throw new Error("The worktree changed while the gates were being resolved; re-run jigu gate on a quiet tree.");
       }
-      const scopes = requiredApprovalScopes(touchedAcceptance, gateConfigWeakenings);
-      if (scopes.length > 0 && !approved) {
-        inTx(db, () => {
-          db.prepare(
-            "UPDATE runs SET status = 'WAITING_HUMAN', updated_at = ? WHERE run_id = ? AND status NOT IN ('LANDED', 'ABORTED')",
-          ).run(nowIso(), activeRun.run_id);
-          if (touchedAcceptance.length > 0) {
-            recordEvent(db, activeRun.run_id, "PROTECTED_ACCEPTANCE_MODIFIED", {
-              head_sha: head,
-              files: touchedAcceptance,
-            });
-          }
-          if (gateConfigWeakenings.length > 0) {
-            recordEvent(db, activeRun.run_id, "GATE_CONFIG_WEAKENED", {
-              base_sha: baseSha,
-              head_sha: head,
-              reasons: gateConfigWeakenings,
-            });
-          }
-        });
-        const reason =
-          gateConfigWeakenings.length > 0 ? "gates_config_weakened" : "protected_acceptance_tests_modified";
-        const out = {
-          run_id: activeRun.run_id,
-          status: "WAITING_HUMAN",
-          reason,
-          files: touchedAcceptance,
-          weakenings: gateConfigWeakenings,
-          next: "jigu gate --approve-acceptance-change",
-        };
-        console.log(
-          opts.asJson
-            ? JSON.stringify(out, null, 2)
-            : `WAITING_HUMAN: ${reason} (${[...touchedAcceptance, ...gateConfigWeakenings].join(", ")}). Re-run with --approve-acceptance-change after human approval.`,
-        );
-        return 4;
-      }
-      if (scopes.length > 0) {
-        inTx(db, () => {
-          recordEvent(db, activeRun.run_id, "ACCEPTANCE_APPROVED", {
-            scope: scopes,
-            base_sha: baseSha,
-            tree: initialTree,
-            gates_config_hash: gatesConfigHash,
-            files: touchedAcceptance,
-            gate_config_weakenings: gateConfigWeakenings,
-          });
-        });
-      }
 
-      if (gates.length === 0) {
-        throw new Error("No gates defined. Add .jigu/gates.json (or run jigu setup) or pass --cmd name=command.");
-      }
-
+      const { diffSummary, oracleDiff } = computeDiffAndOracle(top, baseSha, resolved.auditPaths, dirtyWorktree);
       const lockHash = lockfilesHash(top);
-      const artDir = artifactsDir(activeRun.run_id);
-      const results: Array<{
-        gate: string;
-        kind: string;
-        exit_code: number;
-        outcome: GateOutcome;
-        input_fingerprint: string;
-        duration_ms: number;
-        artifact_path: string;
-      }> = [];
+      const artDir = artifactsDir(`${branch}-${initialTree.slice(0, 8)}`);
+      const fingerprintOf = (tree: string) => computeInputFingerprint(tree, baseSha, resolved.gateDefHash, lockHash);
+      const initialFp = fingerprintOf(initialTree);
 
+      const results: GateResultItem[] = [];
       let anyTestFailed = false;
       let anyEnvBlocked = false;
       let anyFlaky = false;
-      const fingerprintOf = (tree: string) => computeInputFingerprint(tree, baseSha, specHash, gateDefHash, lockHash);
-      const initialFp = fingerprintOf(initialTree);
 
-      for (const g of gates) {
+      // 1. Builtin integrity gate runs first so deleting all gates in .jigu/gates.json fails as a weakening.
+      const integrityBeforeTree = worktreeTreeHash(top);
+      const integrityRes = runIntegrityCheck(
+        top,
+        baseSha,
+        resolved.baseLoad,
+        resolved.worktree,
+        resolved.integrityIgnorePaths,
+      );
+      const integrityAfterTree = worktreeTreeHash(top);
+      const integrityMutated = integrityBeforeTree !== initialTree || integrityAfterTree !== initialTree;
+      const integrityFp = integrityMutated ? `${initialFp}>${fingerprintOf(integrityAfterTree)}` : initialFp;
+      const integrityLog = join(artDir, `gate-${BUILTIN_INTEGRITY_GATE}-${Date.now()}.log`);
+      writeFileSync(
+        integrityLog,
+        `CMD: ["builtin:integrity"]\nEXIT: ${integrityRes.ok ? 0 : 1}\n--- FINDINGS ---\n${integrityRes.findings.join("\n")}\n`,
+        "utf8",
+      );
+
+      let integrityOutcome: GateOutcome;
+      if (integrityMutated || !integrityRes.ok) {
+        integrityOutcome = "TEST_FAILED";
+        anyTestFailed = true;
+      } else if (hasPriorFailureForFingerprint(db, top, cd, BUILTIN_INTEGRITY_GATE, initialFp)) {
+        integrityOutcome = "FLAKY_WARNING";
+        anyFlaky = true;
+      } else {
+        integrityOutcome = "PASS";
+      }
+
+      inTx(db, () => {
+        db.prepare(
+          `INSERT INTO gate_results(repo_root, git_common_dir, branch, gate_name, kind, cmd_json, exit_code, outcome, input_fingerprint, tree_hash, head_sha, artifact_path, duration_ms, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          top,
+          cd,
+          branch,
+          BUILTIN_INTEGRITY_GATE,
+          "builtin",
+          JSON.stringify(["builtin:integrity"]),
+          integrityRes.ok ? 0 : 1,
+          integrityOutcome,
+          integrityFp,
+          initialTree,
+          head,
+          integrityLog,
+          integrityRes.durationMs,
+          nowIso(),
+        );
+        if (integrityMutated) {
+          recordEvent(db, top, cd, branch, "WORKTREE_MUTATED_DURING_GATE", { gate: BUILTIN_INTEGRITY_GATE });
+        }
+      });
+
+      results.push({
+        gate: BUILTIN_INTEGRITY_GATE,
+        kind: "builtin",
+        exit_code: integrityRes.ok ? 0 : 1,
+        outcome: integrityOutcome,
+        input_fingerprint: integrityFp,
+        duration_ms: integrityRes.durationMs,
+        artifact_path: integrityLog,
+      });
+
+      if (resolved.gates.length === 0) {
+        if (!integrityRes.ok) {
+          const out = {
+            ok: false,
+            verified: false,
+            base_sha: baseSha,
+            head_sha: head,
+            tree_hash: initialTree,
+            dirty_worktree: dirtyWorktree,
+            diff_summary: diffSummary,
+            oracle_diff: oracleDiff,
+            integrity_findings: integrityRes.findings,
+            results,
+            thrash_warning: false,
+            thrash_gates: [] as string[],
+            next: "jigu gate",
+          };
+          if (opts.asJson) {
+            console.log(JSON.stringify(out, null, 2));
+          } else {
+            console.log(
+              `${integrityOutcome.padEnd(13)} ${BUILTIN_INTEGRITY_GATE} (${integrityRes.durationMs}ms, exit=1)`,
+            );
+            for (const f of integrityRes.findings) console.log(f);
+          }
+          return 1;
+        }
+        throw new Error("No gates defined. Add .jigu/gates.json (or run jigu setup) or pass --cmd name=command.");
+      }
+
+      // 2. Configured & CLI gates
+      for (const g of resolved.gates) {
         const beforeTree = worktreeTreeHash(top);
         const beforeFp = fingerprintOf(beforeTree);
         const exec = runShellOrExec(g.cmd, top, artDir, baseSha);
@@ -226,12 +193,7 @@ export function cmdGate(cwd: string, opts: GateOptions): number {
           outcome = "TEST_FAILED";
           anyTestFailed = true;
         } else if (exec.rc === 0) {
-          const prevFail = db
-            .prepare(
-              "SELECT 1 FROM gate_results WHERE run_id = ? AND gate_name = ? AND input_fingerprint = ? AND outcome = 'TEST_FAILED' LIMIT 1",
-            )
-            .get(activeRun.run_id, g.name, beforeFp);
-          if (prevFail) {
+          if (hasPriorFailureForFingerprint(db, top, cd, g.name, beforeFp)) {
             outcome = "FLAKY_WARNING";
             anyFlaky = true;
           } else {
@@ -246,35 +208,38 @@ export function cmdGate(cwd: string, opts: GateOptions): number {
 
         inTx(db, () => {
           db.prepare(
-            `INSERT INTO gate_results(run_id, gate_name, kind, cmd_json, exit_code, outcome, input_fingerprint, head_sha, artifact_path, duration_ms, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO gate_results(repo_root, git_common_dir, branch, gate_name, kind, cmd_json, exit_code, outcome, input_fingerprint, tree_hash, head_sha, artifact_path, duration_ms, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           ).run(
-            activeRun.run_id,
+            top,
+            cd,
+            branch,
             g.name,
             g.kind,
             JSON.stringify(g.cmd),
             exec.rc,
             outcome,
             recordedFp,
+            initialTree,
             head,
             logFile,
             exec.durationMs,
             nowIso(),
           );
           if (outcome === "FLAKY_WARNING") {
-            recordEvent(db, activeRun.run_id, "FRICTION", {
+            recordEvent(db, top, cd, branch, "FRICTION", {
               kind: "FLAKY_WARNING",
               gate: g.name,
               input_fingerprint: beforeFp,
             });
           } else if (outcome === "ENV_BLOCKED") {
-            recordEvent(db, activeRun.run_id, "FRICTION", {
+            recordEvent(db, top, cd, branch, "FRICTION", {
               kind: "ENV_BLOCKED",
               gate: g.name,
               exit_code: exec.rc,
             });
           } else if (mutatedWorktree) {
-            recordEvent(db, activeRun.run_id, "WORKTREE_MUTATED_DURING_GATE", { gate: g.name });
+            recordEvent(db, top, cd, branch, "WORKTREE_MUTATED_DURING_GATE", { gate: g.name });
           }
         });
 
@@ -289,76 +254,72 @@ export function cmdGate(cwd: string, opts: GateOptions): number {
         });
       }
 
-      let nextStatus: RunStatus;
-      let nextRetry = activeRun.retry_count;
-      let frictionHint: string | null = null;
+      const thrashGates: string[] = [];
+      for (const r of results) {
+        if (r.outcome !== "TEST_FAILED") continue;
+        if (consecutiveFailuresForGate(db, top, cd, branch, r.gate) >= THRASH_FAILURE_THRESHOLD) {
+          thrashGates.push(r.gate);
+        }
+      }
+      const thrashWarning = thrashGates.length > 0;
+      const verified = !anyTestFailed && !anyEnvBlocked;
 
+      let frictionHint: string | null = null;
       if (anyEnvBlocked && !anyTestFailed) {
-        const consecutiveBlocked = countConsecutiveEnvBlocked(db, activeRun.run_id);
-        if (consecutiveBlocked >= MAX_CONSECUTIVE_ENV_BLOCKED) {
-          nextStatus = "WAITING_HUMAN";
-          frictionHint = "ENV_BLOCKED_LIMIT_REACHED: 環境障害が連続したため停止しました(reflect/correct起動候補)。";
-        } else {
-          nextStatus = "BLOCKED";
-          frictionHint = "ENV_BLOCKED: 環境障害を解消して同じ入力で再実行してください(reflect/correct候補)。";
-        }
-      } else if (anyTestFailed) {
-        nextRetry = activeRun.retry_count + 1;
-        if (nextRetry >= activeRun.max_retries) {
-          nextStatus = "WAITING_HUMAN";
-          frictionHint = "RETRY_LIMIT_REACHED: リトライ上限に達しました(reflect/correct起動候補)。";
-        } else {
-          nextStatus = "RUNNING";
-        }
-      } else {
-        nextStatus = "GATED";
-        if (anyFlaky) {
-          frictionHint = "FLAKY_WARNING: 同一入力でTEST_FAILED後に成功しました。原因確認を推奨(reflect/correct候補)。";
-        }
+        frictionHint = "ENV_BLOCKED: 環境障害を解消して再実行してください。";
+      } else if (thrashWarning) {
+        frictionHint = `THRASH_WARNING: ${thrashGates.join(", ")}が${THRASH_FAILURE_THRESHOLD}回連続で失敗しています。盲目的な修正を止め、原因診断または利用者への報告に切り替えてください。`;
+      } else if (anyFlaky) {
+        frictionHint = "FLAKY_WARNING: 同一入力でTEST_FAILED後に成功しました。原因確認を推奨します。";
       }
 
       inTx(db, () => {
-        const fresh = getRun(db, activeRun.run_id);
-        if (!fresh || isTerminal(fresh.status) || fresh.owner_pid !== process.pid) {
-          throw new Error(
-            `Run ${activeRun.run_id} changed while gating (status=${fresh?.status ?? "missing"}, owner_pid=${fresh?.owner_pid ?? "?"}); gate results are recorded but the run status was not updated.`,
+        if (verified) {
+          const passedGates = results.map((r) => r.gate);
+          db.prepare(
+            `INSERT INTO verifications(repo_root, git_common_dir, branch, base_sha, head_sha, tree_hash, input_fingerprint, gate_def_hash, passed_gates_json, oracle_diff_json, diff_summary_json, dirty_worktree, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          ).run(
+            top,
+            cd,
+            branch,
+            baseSha,
+            head,
+            initialTree,
+            initialFp,
+            resolved.gateDefHash,
+            JSON.stringify(passedGates),
+            JSON.stringify(oracleDiff),
+            JSON.stringify(diffSummary),
+            dirtyWorktree ? 1 : 0,
+            nowIso(),
           );
         }
-        db.prepare(
-          `UPDATE runs SET status = ?, spec_path = ?, spec_hash = ?, gate_def_hash = ?, cli_cmds_json = ?, retry_count = ?, owner_pid = 0, updated_at = ? WHERE run_id = ?`,
-        ).run(nextStatus, specPath, specHash, gateDefHash, cliCmdsJson, nextRetry, nowIso(), activeRun.run_id);
-        if (nextRetry >= activeRun.max_retries && anyTestFailed) {
-          recordEvent(db, activeRun.run_id, "FRICTION", {
-            kind: "RETRY_LIMIT_REACHED",
-            retry_count: nextRetry,
-            max_retries: activeRun.max_retries,
+        if (thrashWarning) {
+          recordEvent(db, top, cd, branch, "FRICTION", {
+            kind: "THRASH_WARNING",
+            gates: thrashGates,
+            threshold: THRASH_FAILURE_THRESHOLD,
           });
         }
-        recordEvent(db, activeRun.run_id, "GATE_SUMMARY", {
-          status: nextStatus,
-          retry_count: nextRetry,
-          head_sha: head,
-          verified_tree: nextStatus === "GATED" ? initialTree : null,
-          results: results.map((r) => ({ gate: r.gate, outcome: r.outcome })),
-        });
       });
 
-      const hasConfig = loadRepoConfig(top).exists;
-      const next = computeNextCommand({
-        hasConfig,
-        run: { run_id: activeRun.run_id, status: nextStatus },
-        checkOk: nextStatus === "GATED",
-      });
+      const next = verified ? (dirtyWorktree ? "git commit && git push" : "git push") : "jigu gate";
       const summary = {
-        run_id: activeRun.run_id,
-        auto_initialized: autoInitialized,
-        status: nextStatus,
-        retry_count: nextRetry,
-        max_retries: activeRun.max_retries,
-        spec_hash: specHash,
-        gate_def_hash: gateDefHash,
-        verified_tree: nextStatus === "GATED" ? initialTree : null,
+        ok: verified,
+        verified,
+        base_sha: baseSha,
+        head_sha: head,
+        tree_hash: initialTree,
+        input_fingerprint: initialFp,
+        gate_def_hash: resolved.gateDefHash,
+        dirty_worktree: dirtyWorktree,
+        diff_summary: diffSummary,
+        oracle_diff: oracleDiff,
+        integrity_findings: integrityRes.findings,
         results,
+        thrash_warning: thrashWarning,
+        thrash_gates: thrashGates,
         friction_hint: frictionHint,
         next,
       };
@@ -369,25 +330,27 @@ export function cmdGate(cwd: string, opts: GateOptions): number {
         for (const r of results) {
           console.log(`${r.outcome.padEnd(13)} ${r.gate} (${r.duration_ms}ms, exit=${r.exit_code})`);
         }
-        console.log(`Run ${activeRun.run_id}: status=${nextStatus} (retries=${nextRetry}/${activeRun.max_retries})`);
+        for (const f of integrityRes.findings) console.log(f);
+        console.log(
+          `Diff: ${diffSummary.total_files} files (+${diffSummary.additions}/-${diffSummary.deletions}) | Tests: +${oracleDiff.added.length} added, ${oracleDiff.modified.length} modified, ${oracleDiff.deleted.length} deleted`,
+        );
+        for (const line of formatOracleLines(oracleDiff)) console.log(line);
+        if (verified) {
+          const dirtyNote = dirtyWorktree ? " (uncommitted changes present)" : "";
+          console.log(
+            `Verified tree ${initialTree.slice(0, 8)} (base ${baseSha.slice(0, 8)})${dirtyNote} | next: ${next}`,
+          );
+        } else {
+          console.log(`Unverified tree ${initialTree.slice(0, 8)} (base ${baseSha.slice(0, 8)}) | next: ${next}`);
+        }
         if (frictionHint) console.log(`Note: ${frictionHint}`);
       }
 
-      if (nextStatus === "GATED") return 0;
-      if (nextStatus === "BLOCKED") return 2;
-      if (nextStatus === "WAITING_HUMAN") return 3;
+      if (verified) return 0;
+      if (anyEnvBlocked && !anyTestFailed) return 2;
       return 1;
     } finally {
-      if (lockClaimed) {
-        try {
-          db.prepare("UPDATE runs SET owner_pid = 0 WHERE run_id = ? AND owner_pid = ?").run(
-            activeRun.run_id,
-            process.pid,
-          );
-        } catch {
-          // ignore cleanup failure on exit
-        }
-      }
+      releaseGateLock(db, lockKey);
     }
   } finally {
     db.close();

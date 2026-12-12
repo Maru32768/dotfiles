@@ -1,31 +1,22 @@
 import { parseArgs } from "node:util";
-import { cmdCheck } from "./commands/check.ts";
 import { cmdDoctor } from "./commands/doctor.ts";
 import { cmdFinding } from "./commands/finding.ts";
-import { cmdFriction } from "./commands/friction.ts";
 import { cmdGate } from "./commands/gate.ts";
 import { cmdGuard, type GuardAction } from "./commands/guard.ts";
-import { cmdInit } from "./commands/init.ts";
 import { cmdReport } from "./commands/report.ts";
 import { cmdSetup } from "./commands/setup.ts";
 import { cmdSkip } from "./commands/skip.ts";
-import { cmdState } from "./commands/state.ts";
 import { cmdStatus } from "./commands/status.ts";
-import { JiguExitError } from "./errors.ts";
 
 const USAGE = [
-  "Usage: jigu <init|gate|check|guard|check-push|status|state|skip|setup|doctor|friction|finding|report> [options]",
-  "  jigu init       [--run-id <id>] [--stack <id>] [--base <sha>] [--spec <file>] [--risk low|medium|high] [--max-retries <n>] [--cmd name=cmd] [--approve-acceptance-change] [--json]",
-  "  jigu gate       [--run-id <id>] [--base <sha>] [--spec <file>] [--cmd name=cmd] [--approve-acceptance-change] [--json]",
-  "  jigu check      [--run-id <id>] [--base <sha>] [--spec <file>] [--cmd name=cmd] [--json]",
+  "Usage: jigu <gate|guard|check-push|status|skip|setup|doctor|finding|report> [options]",
+  "  jigu gate       [--base <ref>] [--cmd name=cmd] [--json]",
   "  jigu guard      pre-push [--action push|pr-create|pr-create-draft|pr-ready|pr-merge] [--remote <name>] [--ref <ref>] [--sha <sha>] [--remote-sha <sha>] [--no-verify] [--peek-skip] [--stdin] [--fail-open] [--json]",
   "  jigu check-push [--action push|pr-create|pr-create-draft|pr-ready|pr-merge] [--remote <name>] [--ref <ref>] [--sha <sha>] [--remote-sha <sha>] [--no-verify] [--peek-skip] [--stdin] [--fail-open] [--json]",
-  "  jigu status     [--run-id <id>] [--brief] [--json]",
-  "  jigu state      <run_id> <RUNNING|GATED|BLOCKED|WAITING_HUMAN|READY_TO_LAND|LANDED|ABORTED> [--reason <text>]",
+  "  jigu status     [--brief] [--json]",
   "  jigu skip       --reason <text> [--json]",
   "  jigu setup      [--external] [--install-hook] [--force] [--json]",
   "  jigu doctor     [--json]",
-  "  jigu friction   <run_id> <kind> <note>",
   "  jigu finding    <add|list|triage> [options]",
   "  jigu report     [--since <days>] [--json]",
 ].join("\n");
@@ -87,81 +78,18 @@ function main(): number {
   const cwd = process.cwd();
 
   switch (sub) {
-    case "init": {
-      const { values } = parseArgs({
-        args: rest,
-        options: {
-          "run-id": { type: "string" },
-          stack: { type: "string" },
-          base: { type: "string" },
-          spec: { type: "string" },
-          risk: { type: "string" },
-          "max-retries": { type: "string" },
-          cmd: { type: "string", multiple: true },
-          "approve-acceptance-change": { type: "boolean", default: false },
-          json: { type: "boolean", default: false },
-        },
-        strict: true,
-      });
-      return cmdInit(
-        cwd,
-        {
-          runId: values["run-id"],
-          stackId: values.stack,
-          base: values.base,
-          spec: values.spec,
-          risk: values.risk,
-          maxRetries: parsePositiveInt(values["max-retries"], 3, "--max-retries"),
-          cmds: values.cmd,
-          approveAcceptanceChange: Boolean(values["approve-acceptance-change"]),
-        },
-        Boolean(values.json),
-      );
-    }
     case "gate": {
       const { values } = parseArgs({
         args: rest,
         options: {
-          "run-id": { type: "string" },
-          stack: { type: "string" },
           base: { type: "string" },
-          spec: { type: "string" },
-          risk: { type: "string" },
-          "max-retries": { type: "string" },
           cmd: { type: "string", multiple: true },
-          "approve-acceptance-change": { type: "boolean", default: false },
           json: { type: "boolean", default: false },
         },
         strict: true,
       });
       return cmdGate(cwd, {
-        runId: values["run-id"],
-        stackId: values.stack,
         base: values.base,
-        spec: values.spec,
-        risk: values.risk,
-        maxRetries: parsePositiveInt(values["max-retries"], 3, "--max-retries"),
-        cmds: values.cmd,
-        approveAcceptanceChange: Boolean(values["approve-acceptance-change"]),
-        asJson: Boolean(values.json),
-      });
-    }
-    case "check": {
-      const { values } = parseArgs({
-        args: rest,
-        options: {
-          "run-id": { type: "string" },
-          base: { type: "string" },
-          spec: { type: "string" },
-          cmd: { type: "string", multiple: true },
-          json: { type: "boolean", default: false },
-        },
-        strict: true,
-      });
-      return cmdCheck(cwd, {
-        runId: values["run-id"],
-        base: values.base,
-        spec: values.spec,
         cmds: values.cmd,
         asJson: Boolean(values.json),
       });
@@ -180,28 +108,15 @@ function main(): number {
       const { values } = parseArgs({
         args: rest,
         options: {
-          "run-id": { type: "string" },
           brief: { type: "boolean", default: false },
           json: { type: "boolean", default: false },
         },
         strict: true,
       });
       return cmdStatus(cwd, {
-        runId: values["run-id"],
         brief: Boolean(values.brief),
         asJson: Boolean(values.json),
       });
-    }
-    case "state": {
-      const { values, positionals } = parseArgs({
-        args: rest,
-        options: {
-          reason: { type: "string" },
-        },
-        allowPositionals: true,
-        strict: true,
-      });
-      return cmdState(positionals, values.reason);
     }
     case "skip": {
       const { values } = parseArgs({
@@ -242,15 +157,6 @@ function main(): number {
       });
       return cmdDoctor(cwd, Boolean(values.json));
     }
-    case "friction": {
-      const { positionals } = parseArgs({
-        args: rest,
-        options: {},
-        allowPositionals: true,
-        strict: true,
-      });
-      return cmdFriction(positionals);
-    }
     case "finding": {
       return cmdFinding(cwd, rest);
     }
@@ -274,14 +180,6 @@ function main(): number {
 try {
   process.exit(main());
 } catch (err: unknown) {
-  if (err instanceof JiguExitError) {
-    if (process.argv.includes("--json")) {
-      console.log(JSON.stringify({ ok: false, exit_code: err.exitCode, error: err.message, ...err.payload }, null, 2));
-    } else {
-      console.error(`jigu blocked: ${err.message}`);
-    }
-    process.exit(err.exitCode);
-  }
   console.error(`jigu error: ${err instanceof Error ? err.message : String(err)}`);
   process.exit(2);
 }

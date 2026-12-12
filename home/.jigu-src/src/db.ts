@@ -3,14 +3,17 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { commonDir, sameRepository } from "./git.ts";
-import type { RunRow } from "./types.ts";
+import type { GateOutcome, VerificationRow } from "./types.ts";
+
+const SCHEMA_VERSION = 4;
 
 export function stateRoot(): string {
   return resolve(process.env.JIGU_STATE_DIR || join(homedir(), ".local", "state", "jigu"));
 }
 
-export function artifactsDir(runId: string): string {
-  const dir = join(stateRoot(), "runs", runId, "artifacts");
+export function artifactsDir(scopeKey: string): string {
+  const safe = scopeKey.replace(/[^a-zA-Z0-9._-]/g, "_");
+  const dir = join(stateRoot(), "artifacts", safe);
   mkdirSync(dir, { recursive: true });
   return dir;
 }
@@ -19,10 +22,14 @@ export function nowIso(): string {
   return new Date().toISOString();
 }
 
-function ensureColumn(db: DatabaseSync, table: string, column: string, definition: string): void {
-  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
-  if (!cols.some((c) => c.name === column)) {
-    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+export function isPidAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err: unknown) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    return code === "EPERM";
   }
 }
 
@@ -37,75 +44,103 @@ function initSchema(db: DatabaseSync): void {
     PRAGMA journal_mode = WAL;
     PRAGMA synchronous = FULL;
     PRAGMA foreign_keys = ON;
-
-    CREATE TABLE IF NOT EXISTS runs (
-      run_id TEXT PRIMARY KEY,
-      stack_id TEXT,
-      repo_root TEXT NOT NULL,
-      git_common_dir TEXT,
-      branch TEXT NOT NULL,
-      base_sha TEXT NOT NULL,
-      status TEXT NOT NULL,
-      spec_path TEXT,
-      spec_hash TEXT NOT NULL,
-      gate_def_hash TEXT NOT NULL,
-      cli_cmds_json TEXT,
-      risk TEXT NOT NULL,
-      retry_count INTEGER NOT NULL DEFAULT 0,
-      max_retries INTEGER NOT NULL DEFAULT 3,
-      owner_pid INTEGER NOT NULL,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS gate_results (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      run_id TEXT NOT NULL REFERENCES runs(run_id),
-      gate_name TEXT NOT NULL,
-      kind TEXT NOT NULL,
-      cmd_json TEXT NOT NULL,
-      exit_code INTEGER NOT NULL,
-      outcome TEXT NOT NULL,
-      input_fingerprint TEXT NOT NULL,
-      head_sha TEXT NOT NULL,
-      artifact_path TEXT,
-      duration_ms INTEGER NOT NULL,
-      created_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS events (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      run_id TEXT NOT NULL REFERENCES runs(run_id),
-      event_type TEXT NOT NULL,
-      payload_json TEXT NOT NULL,
-      created_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS guard_events (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      repo_root TEXT NOT NULL,
-      git_common_dir TEXT,
-      branch TEXT,
-      action TEXT NOT NULL,
-      decision TEXT NOT NULL,
-      reason TEXT,
-      target_ref TEXT,
-      target_sha TEXT,
-      run_id TEXT,
-      created_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS manual_skips (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      git_common_dir TEXT NOT NULL,
-      commit_sha TEXT NOT NULL,
-      reason TEXT NOT NULL,
-      used_at TEXT,
-      created_at TEXT NOT NULL
-    );
   `);
-  ensureColumn(db, "runs", "git_common_dir", "TEXT");
-  ensureColumn(db, "runs", "cli_cmds_json", "TEXT");
+
+  const verRow = db.prepare("PRAGMA user_version").get() as { user_version?: number } | undefined;
+  const currentVersion = verRow?.user_version ?? 0;
+
+  // v4 drops the v3 stateful runs/FSM tables while preserving guard_events and manual_skips history.
+  if (currentVersion < SCHEMA_VERSION) {
+    db.exec(`
+      BEGIN IMMEDIATE;
+      DROP TABLE IF EXISTS events;
+      DROP TABLE IF EXISTS gate_results;
+      DROP TABLE IF EXISTS runs;
+      DROP TABLE IF EXISTS verifications;
+      DROP TABLE IF EXISTS gate_locks;
+
+      CREATE TABLE verifications (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        repo_root TEXT NOT NULL,
+        git_common_dir TEXT,
+        branch TEXT NOT NULL,
+        base_sha TEXT NOT NULL,
+        head_sha TEXT NOT NULL,
+        tree_hash TEXT NOT NULL,
+        input_fingerprint TEXT NOT NULL,
+        gate_def_hash TEXT NOT NULL,
+        passed_gates_json TEXT NOT NULL,
+        oracle_diff_json TEXT NOT NULL,
+        diff_summary_json TEXT NOT NULL,
+        dirty_worktree INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX idx_verifications_tree ON verifications(tree_hash, created_at DESC);
+      CREATE INDEX idx_verifications_repo_branch ON verifications(git_common_dir, branch, created_at DESC);
+
+      CREATE TABLE gate_results (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        repo_root TEXT NOT NULL,
+        git_common_dir TEXT,
+        branch TEXT NOT NULL,
+        gate_name TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        cmd_json TEXT NOT NULL,
+        exit_code INTEGER NOT NULL,
+        outcome TEXT NOT NULL,
+        input_fingerprint TEXT NOT NULL,
+        tree_hash TEXT NOT NULL,
+        head_sha TEXT NOT NULL,
+        artifact_path TEXT,
+        duration_ms INTEGER NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX idx_gate_results_fp ON gate_results(git_common_dir, gate_name, input_fingerprint);
+      CREATE INDEX idx_gate_results_thrash ON gate_results(git_common_dir, branch, gate_name, id DESC);
+
+      CREATE TABLE events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        repo_root TEXT NOT NULL,
+        git_common_dir TEXT,
+        branch TEXT,
+        event_type TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE gate_locks (
+        lock_key TEXT PRIMARY KEY,
+        owner_pid INTEGER NOT NULL,
+        started_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS guard_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        repo_root TEXT NOT NULL,
+        git_common_dir TEXT,
+        branch TEXT,
+        action TEXT NOT NULL,
+        decision TEXT NOT NULL,
+        reason TEXT,
+        target_ref TEXT,
+        target_sha TEXT,
+        run_id TEXT,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS manual_skips (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        git_common_dir TEXT NOT NULL,
+        commit_sha TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        used_at TEXT,
+        created_at TEXT NOT NULL
+      );
+
+      PRAGMA user_version = ${SCHEMA_VERSION};
+      COMMIT;
+    `);
+  }
 }
 
 export function openDb(): DatabaseSync {
@@ -146,16 +181,15 @@ export function inTx<T>(db: DatabaseSync, fn: () => T): T {
 
 export function recordEvent(
   db: DatabaseSync,
-  runId: string,
+  repoRoot: string,
+  gitCommonDir: string | null,
+  branch: string | null,
   eventType: string,
   payload: Record<string, unknown>,
 ): void {
-  db.prepare("INSERT INTO events(run_id, event_type, payload_json, created_at) VALUES (?, ?, ?, ?)").run(
-    runId,
-    eventType,
-    JSON.stringify(payload),
-    nowIso(),
-  );
+  db.prepare(
+    "INSERT INTO events(repo_root, git_common_dir, branch, event_type, payload_json, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+  ).run(repoRoot, gitCommonDir, branch, eventType, JSON.stringify(payload), nowIso());
 }
 
 export interface GuardEventInput {
@@ -167,13 +201,12 @@ export interface GuardEventInput {
   reason?: string | null;
   targetRef?: string | null;
   targetSha?: string | null;
-  runId?: string | null;
 }
 
 export function recordGuardEvent(db: DatabaseSync, input: GuardEventInput): void {
   db.prepare(
     `INSERT INTO guard_events(repo_root, git_common_dir, branch, action, decision, reason, target_ref, target_sha, run_id, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
   ).run(
     input.repoRoot,
     input.gitCommonDir,
@@ -183,102 +216,155 @@ export function recordGuardEvent(db: DatabaseSync, input: GuardEventInput): void
     input.reason ?? null,
     input.targetRef ?? null,
     input.targetSha ?? null,
-    input.runId ?? null,
     nowIso(),
   );
 }
 
-export function getRun(db: DatabaseSync, runId: string): RunRow | undefined {
-  return db.prepare("SELECT * FROM runs WHERE run_id = ?").get(runId) as RunRow | undefined;
-}
-
-export function latestRunForRepo(db: DatabaseSync, top: string, branch: string): RunRow | undefined {
-  const cd = commonDir(top);
-  if (cd) {
-    return db
-      .prepare(
-        `SELECT * FROM runs
-         WHERE (repo_root = ? OR git_common_dir = ?) AND branch = ?
-         ORDER BY created_at DESC, rowid DESC LIMIT 1`,
-      )
-      .get(top, cd, branch) as RunRow | undefined;
-  }
-  return db
-    .prepare("SELECT * FROM runs WHERE repo_root = ? AND branch = ? ORDER BY created_at DESC, rowid DESC LIMIT 1")
-    .get(top, branch) as RunRow | undefined;
-}
-
-export interface VerifiedSummary {
-  verifiedTree: string;
-  passedGates: string[];
-}
-
-export function latestVerifiedSummary(db: DatabaseSync, runId: string): VerifiedSummary | null {
-  const rows = db
-    .prepare("SELECT payload_json FROM events WHERE run_id = ? AND event_type = 'GATE_SUMMARY' ORDER BY id DESC")
-    .all(runId) as Array<{ payload_json: string }>;
-  for (const row of rows) {
-    try {
-      const p = JSON.parse(row.payload_json) as {
-        status?: string;
-        verified_tree?: string;
-        results?: Array<{ gate?: string; outcome?: string }>;
-      };
-      if (p.status === "GATED" && p.verified_tree) {
-        const passedGates = (p.results ?? [])
-          .filter((r) => r.gate && (r.outcome === "PASS" || r.outcome === "FLAKY_WARNING"))
-          .map((r) => r.gate as string);
-        return { verifiedTree: p.verified_tree, passedGates };
-      }
-    } catch {
-      // skip unreadable rows
-    }
-  }
-  return null;
-}
-
-export function latestVerifiedTree(db: DatabaseSync, runId: string): string | null {
-  return latestVerifiedSummary(db, runId)?.verifiedTree ?? null;
-}
-
-export function findVerifiedRunForTree(
+export function claimGateLock(
   db: DatabaseSync,
-  top: string,
-  treeHash: string,
-): { run: RunRow; passedGates: string[] } | undefined {
-  const cd = commonDir(top);
-  const candidates = cd
-    ? (db
-        .prepare(
-          `SELECT * FROM runs
-           WHERE (git_common_dir = ? OR repo_root = ?) AND status IN ('GATED', 'READY_TO_LAND', 'LANDED')
-           ORDER BY updated_at DESC, rowid DESC LIMIT 100`,
-        )
-        .all(cd, top) as unknown as RunRow[])
-    : (db
-        .prepare(
-          `SELECT * FROM runs
-           WHERE status IN ('GATED', 'READY_TO_LAND', 'LANDED')
-           ORDER BY updated_at DESC, rowid DESC LIMIT 100`,
-        )
-        .all() as unknown as RunRow[]);
-
-  for (const run of candidates) {
-    if (!sameRepository(run.repo_root, top, run.git_common_dir)) continue;
-    const summary = latestVerifiedSummary(db, run.run_id);
-    if (summary && summary.verifiedTree === treeHash) {
-      return { run, passedGates: summary.passedGates };
+  repoRoot: string,
+  gitCommonDir: string | null,
+  branch: string,
+): { lockKey: string; recoveredStalePid: number | null } {
+  const lockKey = `${gitCommonDir ?? repoRoot}::${branch}`;
+  return inTx(db, () => {
+    const existing = db.prepare("SELECT owner_pid FROM gate_locks WHERE lock_key = ?").get(lockKey) as
+      { owner_pid: number } | undefined;
+    let recoveredStalePid: number | null = null;
+    if (existing && existing.owner_pid !== process.pid) {
+      if (isPidAlive(existing.owner_pid)) {
+        throw new Error(`Another jigu gate process (pid=${existing.owner_pid}) is already running on ${branch}.`);
+      }
+      recoveredStalePid = existing.owner_pid;
+      recordEvent(db, repoRoot, gitCommonDir, branch, "RECOVERED_STALE_OWNER", {
+        previous_pid: existing.owner_pid,
+        new_pid: process.pid,
+      });
     }
-  }
-  return undefined;
+    db.prepare(
+      `INSERT INTO gate_locks(lock_key, owner_pid, started_at) VALUES (?, ?, ?)
+       ON CONFLICT(lock_key) DO UPDATE SET owner_pid = excluded.owner_pid, started_at = excluded.started_at`,
+    ).run(lockKey, process.pid, nowIso());
+    return { lockKey, recoveredStalePid };
+  });
 }
 
-export function parseSavedCmds(raw: string | null): string[] {
-  if (!raw) return [];
+export function releaseGateLock(db: DatabaseSync, lockKey: string): void {
+  try {
+    db.prepare("DELETE FROM gate_locks WHERE lock_key = ? AND owner_pid = ?").run(lockKey, process.pid);
+  } catch {
+    // ignore cleanup failure on exit
+  }
+}
+
+export function parsePassedGates(raw: string): string[] {
   try {
     const parsed = JSON.parse(raw) as unknown;
     return Array.isArray(parsed) && parsed.every((x) => typeof x === "string") ? parsed : [];
   } catch {
     return [];
   }
+}
+
+export function findVerificationsForTree(db: DatabaseSync, top: string, treeHash: string): VerificationRow[] {
+  const cd = commonDir(top);
+  const candidates = cd
+    ? (db
+        .prepare(
+          `SELECT * FROM verifications
+           WHERE tree_hash = ? AND (git_common_dir = ? OR repo_root = ?)
+           ORDER BY id DESC LIMIT 20`,
+        )
+        .all(treeHash, cd, top) as unknown as VerificationRow[])
+    : (db
+        .prepare(
+          `SELECT * FROM verifications
+           WHERE tree_hash = ?
+           ORDER BY id DESC LIMIT 20`,
+        )
+        .all(treeHash) as unknown as VerificationRow[]);
+
+  return candidates.filter((row) => sameRepository(row.repo_root, top, row.git_common_dir));
+}
+
+export function latestVerificationForRepo(db: DatabaseSync, top: string, branch: string): VerificationRow | undefined {
+  const cd = commonDir(top);
+  const row = cd
+    ? (db
+        .prepare(
+          `SELECT * FROM verifications
+           WHERE (git_common_dir = ? OR repo_root = ?) AND branch = ?
+           ORDER BY id DESC LIMIT 1`,
+        )
+        .get(cd, top, branch) as VerificationRow | undefined)
+    : (db
+        .prepare(
+          `SELECT * FROM verifications
+           WHERE repo_root = ? AND branch = ?
+           ORDER BY id DESC LIMIT 1`,
+        )
+        .get(top, branch) as VerificationRow | undefined);
+  return row;
+}
+
+export function hasPriorFailureForFingerprint(
+  db: DatabaseSync,
+  top: string,
+  cd: string | null,
+  gateName: string,
+  inputFingerprint: string,
+): boolean {
+  const row = cd
+    ? db
+        .prepare(
+          `SELECT 1 FROM gate_results
+           WHERE (git_common_dir = ? OR repo_root = ?) AND gate_name = ? AND input_fingerprint = ? AND outcome = 'TEST_FAILED'
+           LIMIT 1`,
+        )
+        .get(cd, top, gateName, inputFingerprint)
+    : db
+        .prepare(
+          `SELECT 1 FROM gate_results
+           WHERE repo_root = ? AND gate_name = ? AND input_fingerprint = ? AND outcome = 'TEST_FAILED'
+           LIMIT 1`,
+        )
+        .get(top, gateName, inputFingerprint);
+  return Boolean(row);
+}
+
+// Counts consecutive TEST_FAILED outcomes for a gate on this branch, skipping ENV_BLOCKED so environment outages
+// never trigger false thrash warnings.
+export function consecutiveFailuresForGate(
+  db: DatabaseSync,
+  top: string,
+  cd: string | null,
+  branch: string,
+  gateName: string,
+  limit = 20,
+): number {
+  const rows = (
+    cd
+      ? db
+          .prepare(
+            `SELECT outcome FROM gate_results
+             WHERE (git_common_dir = ? OR repo_root = ?) AND branch = ? AND gate_name = ?
+             ORDER BY id DESC LIMIT ?`,
+          )
+          .all(cd, top, branch, gateName, limit)
+      : db
+          .prepare(
+            `SELECT outcome FROM gate_results
+             WHERE repo_root = ? AND branch = ? AND gate_name = ?
+             ORDER BY id DESC LIMIT ?`,
+          )
+          .all(top, branch, gateName, limit)
+  ) as Array<{ outcome: GateOutcome }>;
+
+  let count = 0;
+  for (const r of rows) {
+    if (r.outcome === "ENV_BLOCKED") continue;
+    if (r.outcome === "TEST_FAILED") count += 1;
+    else break;
+  }
+  return count;
 }

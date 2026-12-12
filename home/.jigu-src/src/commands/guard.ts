@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { findVerifiedRunForTree, inTx, nowIso, openDb, recordGuardEvent } from "../db.ts";
+import { findVerificationsForTree, inTx, nowIso, openDb, parsePassedGates, recordGuardEvent } from "../db.ts";
 import { detectGatesConfigWeakening, loadBaseRepoConfig, loadRepoConfig, matchesAny } from "../gates.ts";
 import {
   changedFilesBetween,
@@ -16,7 +16,7 @@ import {
   tryRepoTop,
   tryResolveCommitSha,
 } from "../git.ts";
-import { reconcileLandedRuns } from "../reconcile.ts";
+import { BUILTIN_INTEGRITY_GATE } from "../types.ts";
 
 const ZERO_SHA = "0".repeat(40);
 
@@ -86,8 +86,6 @@ function runGuardInner(cwd: string, opts: GuardOptions): number {
 
   const db = openDb();
   try {
-    reconcileLandedRuns(db, top);
-
     const updates: PushUpdate[] = [];
     if (opts.action === "push" && !opts.sha && !opts.ref && opts.fromStdin) {
       let raw = "";
@@ -130,7 +128,6 @@ function runGuardInner(cwd: string, opts: GuardOptions): number {
       local_sha: string;
       decision: string;
       reason: string;
-      run_id?: string | null;
       next?: string;
     }> = [];
 
@@ -275,53 +272,67 @@ function runGuardInner(cwd: string, opts: GuardOptions): number {
       }
 
       const pushTree = tryCommitTree(top, upd.localSha) ?? commitTree(top, upd.localSha);
-      const verified = findVerifiedRunForTree(db, top, pushTree);
-      const verifiedRun = verified?.run;
+      const candidates = findVerificationsForTree(db, top, pushTree);
+      const mb = remoteRefSha ? mergeBase(top, upd.localSha, remoteRefSha) : null;
 
       let blockReason: string | null = null;
       let nextCmd = "jigu gate";
+      let allowed = false;
 
-      if (!verifiedRun) {
+      if (candidates.length === 0) {
         if (commitCfg.status === "missing" && remoteBaseCfg.status !== "missing") {
           blockReason = "gates_config_deleted";
-          nextCmd = "jigu gate --approve-acceptance-change";
+          nextCmd = "jigu gate";
         } else {
-          blockReason = `no_verified_run_for_tree:${pushTree.slice(0, 8)}`;
+          blockReason = `no_verified_tree:${pushTree.slice(0, 8)}`;
           nextCmd = "jigu gate";
         }
       } else {
-        // Ensure run.base_sha covered path_addons & gates.json weakening for the pushed range,
-        // using ONLY the gates passed on this exact verified_tree.
-        const mb = remoteRefSha ? mergeBase(top, upd.localSha, remoteRefSha) : null;
-        if (mb && verifiedRun.base_sha !== mb && !isAncestor(top, verifiedRun.base_sha, mb)) {
-          const baseCfgAtMb = loadBaseRepoConfig(top, mb);
-          const worktreeForCheck =
-            commitCfg.status === "ok" ? { config: commitCfg.config, exists: true } : { config: {}, exists: false };
-          const weakenings = detectGatesConfigWeakening(baseCfgAtMb, worktreeForCheck);
-          const effectiveCfg =
-            commitCfg.status === "ok"
-              ? commitCfg.config
-              : worktreeCfg.source === "external"
-                ? worktreeCfg.config
-                : null;
-          if (weakenings.length > 0) {
-            blockReason = `unverified_gates_config_weakening:${weakenings.join(",")}`;
-            nextCmd = `jigu init --base ${mb.slice(0, 8)} && jigu gate --approve-acceptance-change`;
-          } else if (effectiveCfg) {
-            const diffFiles = changedFilesBetween(top, mb, upd.localSha);
-            const passedNames = new Set(verified.passedGates);
-            const missingAddons = (effectiveCfg.path_addons ?? [])
-              .filter((addon) => diffFiles.some((f) => matchesAny(f, addon.patterns)) && !passedNames.has(addon.name))
-              .map((a) => a.name);
-            if (missingAddons.length > 0) {
-              blockReason = `missing_path_addons_for_push_range:${missingAddons.join(",")}`;
-              nextCmd = `jigu init --base ${mb.slice(0, 8)} && jigu gate`;
+        const effectiveCfg =
+          commitCfg.status === "ok" ? commitCfg.config : worktreeCfg.source === "external" ? worktreeCfg.config : null;
+
+        let lastFailureReason: string | null = null;
+        let lastNext = "jigu gate";
+
+        for (const v of candidates) {
+          const passedNames = new Set(parsePassedGates(v.passed_gates_json));
+          if (!passedNames.has(BUILTIN_INTEGRITY_GATE)) {
+            lastFailureReason = "missing_integrity_gate";
+            lastNext = "jigu gate";
+            continue;
+          }
+          if (mb && v.base_sha !== mb && !isAncestor(top, v.base_sha, mb)) {
+            const baseCfgAtMb = loadBaseRepoConfig(top, mb);
+            const worktreeForCheck =
+              commitCfg.status === "ok" ? { config: commitCfg.config, exists: true } : { config: {}, exists: false };
+            const weakenings = detectGatesConfigWeakening(baseCfgAtMb, worktreeForCheck);
+            if (weakenings.length > 0) {
+              lastFailureReason = `unverified_gates_config_weakening:${weakenings.join(",")}`;
+              lastNext = `jigu gate --base ${mb.slice(0, 8)}`;
+              continue;
+            }
+            if (effectiveCfg) {
+              const diffFiles = changedFilesBetween(top, mb, upd.localSha);
+              const missingAddons = (effectiveCfg.path_addons ?? [])
+                .filter((addon) => diffFiles.some((f) => matchesAny(f, addon.patterns)) && !passedNames.has(addon.name))
+                .map((a) => a.name);
+              if (missingAddons.length > 0) {
+                lastFailureReason = `missing_path_addons_for_push_range:${missingAddons.join(",")}`;
+                lastNext = `jigu gate --base ${mb.slice(0, 8)}`;
+                continue;
+              }
             }
           }
+          allowed = true;
+          break;
+        }
+        if (!allowed) {
+          blockReason = lastFailureReason ?? "unverified";
+          nextCmd = lastNext;
         }
       }
 
-      if (!blockReason && verifiedRun) {
+      if (allowed) {
         inTx(db, () => {
           recordGuardEvent(db, {
             repoRoot: top,
@@ -332,7 +343,6 @@ function runGuardInner(cwd: string, opts: GuardOptions): number {
             reason: "verified_tree_matched",
             targetRef: upd.remoteRef,
             targetSha: upd.localSha,
-            runId: verifiedRun.run_id,
           });
         });
         results.push({
@@ -340,7 +350,6 @@ function runGuardInner(cwd: string, opts: GuardOptions): number {
           local_sha: upd.localSha,
           decision: "ALLOW",
           reason: "verified_tree_matched",
-          run_id: verifiedRun.run_id,
         });
         continue;
       }
@@ -357,7 +366,6 @@ function runGuardInner(cwd: string, opts: GuardOptions): number {
             reason,
             targetRef: upd.remoteRef,
             targetSha: upd.localSha,
-            runId: verifiedRun?.run_id ?? null,
           });
         });
         if (opts.asJson) {
@@ -394,7 +402,6 @@ function runGuardInner(cwd: string, opts: GuardOptions): number {
           reason,
           targetRef: upd.remoteRef,
           targetSha: upd.localSha,
-          runId: verifiedRun?.run_id ?? null,
         });
       });
       results.push({
@@ -422,7 +429,6 @@ function runGuardInner(cwd: string, opts: GuardOptions): number {
 
 export function cmdGuard(cwd: string, opts: GuardOptions): number {
   if (!opts.failOpen) {
-    // Ensure we validate git repo when called explicitly without --fail-open
     repoTop(cwd);
     return runGuardInner(cwd, opts);
   }

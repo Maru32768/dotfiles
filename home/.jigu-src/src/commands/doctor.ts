@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { accessSync, constants, existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { latestRunForRepo, openDb, stateRoot } from "../db.ts";
+import { latestVerificationForRepo, openDb, stateRoot } from "../db.ts";
 import { loadRepoConfig } from "../gates.ts";
 import { currentBranch, git, tryRepoTop } from "../git.ts";
 
@@ -26,7 +26,6 @@ function isExecutable(filePath: string): boolean {
 export function cmdDoctor(cwd: string, asJson: boolean): number {
   const checks: CheckItem[] = [];
 
-  // 1. Node version
   const major = Number.parseInt(process.versions.node.split(".")[0] ?? "0", 10);
   checks.push({
     name: "node_version",
@@ -34,7 +33,6 @@ export function cmdDoctor(cwd: string, asJson: boolean): number {
     detail: `v${process.versions.node} (${process.execPath})`,
   });
 
-  // 2. State DB
   try {
     const db = openDb();
     db.prepare("SELECT 1").get();
@@ -48,7 +46,6 @@ export function cmdDoctor(cwd: string, asJson: boolean): number {
     });
   }
 
-  // 3. CLI resolution & launcher exit-code propagation
   const expectedBinDir = resolve(join(homedir(), ".local", "bin"));
   const isWin = process.platform === "win32";
   const whichCmd = isWin ? "where.exe" : "which";
@@ -90,7 +87,6 @@ export function cmdDoctor(cwd: string, asJson: boolean): number {
     }
   }
 
-  // Legacy ~/.local/state/wf/wf.sqlite notice
   const legacyDb = join(homedir(), ".local", "state", "wf", "wf.sqlite");
   if (existsSync(legacyDb)) {
     checks.push({
@@ -100,7 +96,6 @@ export function cmdDoctor(cwd: string, asJson: boolean): number {
     });
   }
 
-  // 4. Git hooks & repo config
   const top = tryRepoTop(cwd);
   if (top) {
     const localHooks = git(top, ["config", "--local", "--get", "core.hooksPath"]);
@@ -152,12 +147,14 @@ export function cmdDoctor(cwd: string, asJson: boolean): number {
     try {
       const db = openDb();
       const branch = currentBranch(top);
-      const run = latestRunForRepo(db, top, branch);
+      const latest = latestVerificationForRepo(db, top, branch);
       db.close();
       checks.push({
-        name: "active_run",
+        name: "latest_verification",
         status: "PASS",
-        detail: run ? `${run.run_id} (branch=${branch}, status=${run.status})` : `none on branch=${branch}`,
+        detail: latest
+          ? `tree=${latest.tree_hash.slice(0, 8)} (branch=${branch}, at=${latest.created_at})`
+          : `none on branch=${branch}`,
       });
     } catch {
       // already reported in state_db
