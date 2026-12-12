@@ -73,7 +73,7 @@ function makeTempRepo(): {
             ],
           },
         ],
-        audit_paths: ["tests/acceptance/**"],
+        audit_paths: ["tests/acceptance/**", "contracts/**"],
       },
       null,
       2,
@@ -92,17 +92,25 @@ function makeTempRepo(): {
   };
 }
 
-test("E1-1: gate runs without init, separates added vs modified/deleted tests in oracle_diff, and never exits 4", () => {
+test("E1-1: gate runs without init, separates added vs modified/deleted tests & audit_paths in oracle_diff, and never exits 4", () => {
   const env = makeTempRepo();
   try {
-    // Modify existing acceptance test + add a new E2E test + touch ui/
+    // Modify existing acceptance test + delete a committed test + add a new E2E test + add non-test audit_path + touch ui/
+    mkdirSync(join(env.repo, "contracts"), { recursive: true });
+    writeFileSync(join(env.repo, "tests", "acceptance", "obsolete.test.js"), "export const old = 1;\n", "utf8");
+    writeFileSync(join(env.repo, "contracts", "api.json"), '{"v":1}\n', "utf8");
+    env.git(["add", "-A"]);
+    env.git(["commit", "-qm", "seed contract and test"]);
+
     writeFileSync(
       join(env.repo, "tests", "acceptance", "main.test.js"),
       "export const ok = true;\nexport const extra = 2;\n",
       "utf8",
     );
+    rmSync(join(env.repo, "tests", "acceptance", "obsolete.test.js"));
+    writeFileSync(join(env.repo, "contracts", "api.json"), '{"v":2}\n', "utf8");
     mkdirSync(join(env.repo, "e2e"), { recursive: true });
-    writeFileSync(join(env.repo, "e2e", "new.spec.ts"), "export const added = 1;\n", "utf8");
+    writeFileSync(join(env.repo, "e2e", "new.spec.ts"), "export const added = 1;\nexport const b = 2;\n", "utf8");
     writeFileSync(join(env.repo, "ui", "view.js"), "export const ui = 2;\n", "utf8");
 
     const g = runJigu(env.repo, env.stateDir, ["gate", "--json"]);
@@ -113,9 +121,9 @@ test("E1-1: gate runs without init, separates added vs modified/deleted tests in
       dirty_worktree: boolean;
       results: Array<{ gate: string; outcome: string }>;
       oracle_diff: {
-        added: Array<{ path: string; additions: number }>;
+        added: Array<{ path: string; additions: number; deletions: number }>;
         modified: Array<{ path: string; additions: number; deletions: number }>;
-        deleted: Array<{ path: string }>;
+        deleted: Array<{ path: string; additions: number; deletions: number }>;
       };
       next: string;
     };
@@ -127,15 +135,14 @@ test("E1-1: gate runs without init, separates added vs modified/deleted tests in
       out.results.map((r) => r.gate),
       ["integrity", "unit", "ui-verify"],
     );
-    assert.deepEqual(
-      out.oracle_diff.added.map((e) => e.path),
-      ["e2e/new.spec.ts"],
-    );
-    assert.deepEqual(
-      out.oracle_diff.modified.map((e) => e.path),
-      ["tests/acceptance/main.test.js"],
-    );
-    assert.deepEqual(out.oracle_diff.deleted, []);
+    assert.deepEqual(out.oracle_diff.added, [{ path: "e2e/new.spec.ts", additions: 2, deletions: 0 }]);
+    assert.deepEqual(out.oracle_diff.modified, [
+      { path: "contracts/api.json", additions: 1, deletions: 1 },
+      { path: "tests/acceptance/main.test.js", additions: 1, deletions: 0 },
+    ]);
+    assert.deepEqual(out.oracle_diff.deleted, [
+      { path: "tests/acceptance/obsolete.test.js", additions: 0, deletions: 1 },
+    ]);
 
     const st = runJigu(env.repo, env.stateDir, ["status", "--json"]);
     assert.equal(st.rc, 0, st.stderr);
@@ -195,7 +202,7 @@ test("E1-3: worktree mutation during gate fails verification and records WORKTRE
     const polluted = runJigu(env.repo, env.stateDir, [
       "gate",
       "--cmd",
-      `pollute=${process.execPath} -e "require('node:fs').writeFileSync('dirty.tmp','x')"`,
+      `pollute="${process.execPath}" -e "require('node:fs').writeFileSync('dirty.tmp','x')"`,
       "--json",
     ]);
     assert.equal(polluted.rc, 1);
@@ -218,8 +225,8 @@ test("E1-3: worktree mutation during gate fails verification and records WORKTRE
 test("E1-4: ENV_BLOCKED exits 2 without polluting thrash count, and 4 consecutive TEST_FAILED emits THRASH_WARNING without locking DB", () => {
   const env = makeTempRepo();
   try {
-    const failCmd = `fl=${process.execPath} -e "process.exit(1)"`;
-    const envCmd = `fl=${process.execPath} -e "console.error('ECONNREFUSED'); process.exit(1)"`;
+    const failCmd = `fl="${process.execPath}" -e "process.exit(1)"`;
+    const envCmd = `fl="${process.execPath}" -e "console.error('ECONNREFUSED'); process.exit(1)"`;
 
     // 3 failures -> no thrash yet
     for (let i = 0; i < 3; i++) {
@@ -228,10 +235,42 @@ test("E1-4: ENV_BLOCKED exits 2 without polluting thrash count, and 4 consecutiv
       assert.equal((JSON.parse(r.stdout) as { thrash_warning: boolean }).thrash_warning, false);
     }
 
-    // ENV_BLOCKED in between exits 2 and does not reset or trigger thrash
-    const envBlocked = runJigu(env.repo, env.stateDir, ["gate", "--cmd", envCmd, "--json"]);
-    assert.equal(envBlocked.rc, 2);
-    assert.equal((JSON.parse(envBlocked.stdout) as { thrash_warning: boolean }).thrash_warning, false);
+    // 18 ENV_BLOCKED runs in between (exceeding previous window of 20) still preserve failure streak
+    for (let i = 0; i < 2; i++) {
+      const envBlocked = runJigu(env.repo, env.stateDir, ["gate", "--cmd", envCmd, "--json"]);
+      assert.equal(envBlocked.rc, 2);
+      assert.equal((JSON.parse(envBlocked.stdout) as { thrash_warning: boolean }).thrash_warning, false);
+    }
+    const db = new DatabaseSync(join(env.stateDir, "jigu.sqlite"));
+    const sample = db
+      .prepare(
+        "SELECT repo_root, git_common_dir, branch, cmd_json, input_fingerprint, tree_hash, head_sha FROM gate_results WHERE gate_name = 'fl' AND outcome = 'ENV_BLOCKED' LIMIT 1",
+      )
+      .get() as {
+      repo_root: string;
+      git_common_dir: string | null;
+      branch: string;
+      cmd_json: string;
+      input_fingerprint: string;
+      tree_hash: string;
+      head_sha: string;
+    };
+    for (let i = 0; i < 16; i++) {
+      db.prepare(
+        `INSERT INTO gate_results(repo_root, git_common_dir, branch, gate_name, kind, cmd_json, exit_code, outcome, input_fingerprint, tree_hash, head_sha, artifact_path, duration_ms, created_at)
+         VALUES (?, ?, ?, 'fl', 'cli', ?, 1, 'ENV_BLOCKED', ?, ?, ?, NULL, 1, ?)`,
+      ).run(
+        sample.repo_root,
+        sample.git_common_dir,
+        sample.branch,
+        sample.cmd_json,
+        sample.input_fingerprint,
+        sample.tree_hash,
+        sample.head_sha,
+        new Date().toISOString(),
+      );
+    }
+    db.close();
 
     // 4th TEST_FAILED triggers THRASH_WARNING (exit 1, DB NOT locked)
     const fourth = runJigu(env.repo, env.stateDir, ["gate", "--cmd", failCmd, "--json"]);
@@ -240,8 +279,8 @@ test("E1-4: ENV_BLOCKED exits 2 without polluting thrash count, and 4 consecutiv
     assert.equal(fJson.thrash_warning, true);
     assert.deepEqual(fJson.thrash_gates, ["fl"]);
 
-    // Subsequent passing run succeeds immediately (no manual reset required) and marks FLAKY_WARNING for same fingerprint
-    const passCmd = `fl=${process.execPath} -e "process.exit(0)"`;
+    // Subsequent passing run succeeds immediately (no manual reset required)
+    const passCmd = `fl="${process.execPath}" -e "process.exit(0)"`;
     const recovered = runJigu(env.repo, env.stateDir, ["gate", "--cmd", passCmd, "--json"]);
     assert.equal(recovered.rc, 0, recovered.stdout);
 
@@ -264,7 +303,7 @@ test("E1-5: FLAKY_WARNING triggers when the same fingerprint passes after a TEST
   const env = makeTempRepo();
   try {
     const toggleFile = join(env.root, "toggle.txt");
-    const cmd = `flaky=${process.execPath} -e "const fs=require('node:fs'); if(fs.existsSync(process.argv[1])){process.exit(0)}else{fs.writeFileSync(process.argv[1],'1');process.exit(1)}" "${toggleFile}"`;
+    const cmd = `flaky="${process.execPath}" -e "const fs=require('node:fs'); if(fs.existsSync(process.argv[1])){process.exit(0)}else{fs.writeFileSync(process.argv[1],'1');process.exit(1)}" "${toggleFile}"`;
     const first = runJigu(env.repo, env.stateDir, ["gate", "--cmd", cmd, "--json"]);
     assert.equal(first.rc, 1);
     const second = runJigu(env.repo, env.stateDir, ["gate", "--cmd", cmd, "--json"]);
@@ -282,11 +321,8 @@ test("E1-6: concurrent gate execution is rejected while dead owner_pid lock is r
     // 1. Stale PID lock recovery
     assert.equal(runJigu(env.repo, env.stateDir, ["gate", "--json"]).rc, 0);
     const db = new DatabaseSync(join(env.stateDir, "jigu.sqlite"));
-    const cd = spawnSync("git", ["-C", env.repo, "rev-parse", "--path-format=absolute", "--git-common-dir"], {
-      encoding: "utf8",
-    }).stdout.trim();
     db.prepare("INSERT OR REPLACE INTO gate_locks(lock_key, owner_pid, started_at) VALUES (?, ?, ?)").run(
-      `${resolve(cd)}::main`,
+      resolve(env.repo),
       999_999_999,
       new Date().toISOString(),
     );
@@ -373,6 +409,70 @@ test("E1-8: removed v3 subcommands exit 2 cleanly and artifacts live outside wor
     assert.ok(uiGate);
     assert.ok(uiGate.artifact_path.startsWith(env.stateDir));
     assert.equal(readFileSync(join(resolve(uiGate.artifact_path, ".."), "ui-proof.txt"), "utf8"), "ok");
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("E1-9: parallel detached-HEAD worktrees do not collide on gate_locks, and same-second same-size edit updates tree hash", async () => {
+  const env = makeTempRepo();
+  const wt = join(env.root, "wt-detached");
+  try {
+    env.git(["worktree", "add", "--detach", wt, "HEAD"]);
+    const marker = join(env.root, "wt-started.txt");
+    const slowScript = join(env.root, "wt-slow.cjs");
+    writeFileSync(
+      slowScript,
+      `require('node:fs').writeFileSync(${JSON.stringify(marker)}, '1'); setTimeout(() => process.exit(0), 1500);\n`,
+      "utf8",
+    );
+    const child = spawn(
+      process.execPath,
+      [JIGU_ENTRY, "gate", "--cmd", `slow="${process.execPath}" "${slowScript}"`, "--json"],
+      {
+        cwd: wt,
+        env: { ...process.env, JIGU_STATE_DIR: env.stateDir, JIGU_CONFIG_DIR: join(env.stateDir, "..", "config") },
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    const deadline = Date.now() + 10_000;
+    while (!existsSync(marker) && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 40));
+    }
+    assert.equal(existsSync(marker), true, "detached worktree slow gate did not start");
+
+    // Main worktree (even detached too) runs concurrently without lock collision
+    const other = runJigu(env.repo, env.stateDir, ["gate", "--json"]);
+    assert.equal(other.rc, 0, other.stderr);
+    const childExit = await new Promise<number | null>((res) => child.on("close", res));
+    assert.equal(childExit, 0);
+
+    // Same-second same-size edit after commit invalidates verified status (racy-git protection)
+    writeFileSync(join(env.repo, "src", "app.js"), "export const x = 5;\n", "utf8");
+    env.git(["commit", "-qam", "set x=5"]);
+    assert.equal(runJigu(env.repo, env.stateDir, ["gate", "--json"]).rc, 0);
+    writeFileSync(join(env.repo, "src", "app.js"), "export const x = 6;\n", "utf8");
+    const stAfter = runJigu(env.repo, env.stateDir, ["status", "--json"]);
+    assert.equal((JSON.parse(stAfter.stdout) as { verified: boolean }).verified, false);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("E1-10: deleting all gates triggers THRASH_WARNING after 4 failures even on early return", () => {
+  const env = makeTempRepo();
+  try {
+    writeFileSync(join(env.repo, ".jigu", "gates.json"), JSON.stringify({ default_gates: [] }), "utf8");
+    for (let i = 0; i < 3; i++) {
+      const r = runJigu(env.repo, env.stateDir, ["gate", "--json"]);
+      assert.equal(r.rc, 1);
+      assert.equal((JSON.parse(r.stdout) as { thrash_warning: boolean }).thrash_warning, false);
+    }
+    const fourth = runJigu(env.repo, env.stateDir, ["gate", "--json"]);
+    assert.equal(fourth.rc, 1);
+    const fJson = JSON.parse(fourth.stdout) as { thrash_warning: boolean; thrash_gates: string[] };
+    assert.equal(fJson.thrash_warning, true);
+    assert.deepEqual(fJson.thrash_gates, ["integrity"]);
   } finally {
     env.cleanup();
   }

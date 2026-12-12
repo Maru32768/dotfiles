@@ -14,7 +14,7 @@ import {
   resolveGates,
   runShellOrExec,
 } from "../src/gates.ts";
-import { changedFilesSince, parseRemoteRepoSlug } from "../src/git.ts";
+import { changedFilesSince, diffLineChangesSince, parseRemoteRepoSlug } from "../src/git.ts";
 import { scanDiffForIntegrityViolations } from "../src/integrity.ts";
 import { RepoGatesConfigSchema, type RepoGatesConfig } from "../src/types.ts";
 
@@ -148,7 +148,7 @@ test("U-2: a base without .jigu/gates.json allows introducing one", () => {
 });
 
 test("U-3: detectGatesConfigWeakening catches removals, edits, and new integrity ignores, while allowing additions", () => {
-  const base = { status: "ok" as const, config: BASE_CFG };
+  const base = { status: "ok" as const, config: BASE_CFG, rawHash: "base-hash" };
   const ok = (config: RepoGatesConfig) => detectGatesConfigWeakening(base, { config, exists: true, source: "repo" });
 
   assert.deepEqual(ok(BASE_CFG), []);
@@ -191,23 +191,32 @@ test("U-4: scanDiffForIntegrityViolations detects cheats and allows neutral/remo
     [],
   );
 
-  // .only, .skip, waitForTimeout, snapshot auto-update, retries, and net suppression growth
+  // .only/.only.each, .skip/.skip.each, Rust #[ignore] in src/, waitForTimeout, JSON array flags, and multi-occurrence suppressions
   const findings = scanDiffForIntegrityViolations([
     { path: "tests/app.test.ts", sign: "+", line: "test.only('focused', () => {});" },
+    { path: "tests/app.test.ts", sign: "+", line: "test.only.each([1])('focused each', () => {});" },
     { path: "tests/app.test.ts", sign: "+", line: "it.skip('skipped', () => {});" },
+    { path: "tests/app.test.ts", sign: "+", line: "it.skip.each([1])('skipped each', () => {});" },
+    { path: "src/lib.rs", sign: "+", line: "#[ignore]" },
     { path: "e2e/home.spec.ts", sign: "+", line: "await page.waitForTimeout(500);" },
     { path: "package.json", sign: "+", line: '  "test": "vitest -u --retries 3"' },
-    { path: "src/app.ts", sign: "+", line: "// @ts-ignore" },
-    { path: "src/app.ts", sign: "+", line: "const v = x as any;" },
-    { path: "src/old.ts", sign: "-", line: "// @ts-ignore" },
+    { path: ".jigu/gates.json", sign: "+", line: '  "cmd": ["vitest", "-u"]' },
+    { path: ".jigu/gates.json", sign: "+", line: '  "cmd": ["playwright", "test", "--retries", "3"]' },
+    { path: "src/app.ts", sign: "+", line: "const v = (a as any) + (b as any);" },
+    { path: "src/old.ts", sign: "-", line: "const v = a as any;" },
   ]);
-  assert.equal(findings.length, 6, findings.join("\n---\n"));
+  assert.equal(findings.length, 11, findings.join("\n---\n"));
   assert.match(findings[0] ?? "", /focused test/);
-  assert.match(findings[1] ?? "", /skipped\/ignored test/);
-  assert.match(findings[2] ?? "", /fixed sleep or retry/);
-  assert.match(findings[3] ?? "", /snapshot auto-update/);
-  assert.match(findings[4] ?? "", /fixed sleep or retry/);
-  assert.match(findings[5] ?? "", /grew by 1/);
+  assert.match(findings[1] ?? "", /focused test/);
+  assert.match(findings[2] ?? "", /skipped\/ignored test/);
+  assert.match(findings[3] ?? "", /skipped\/ignored test/);
+  assert.match(findings[4] ?? "", /skipped\/ignored test/);
+  assert.match(findings[5] ?? "", /fixed sleep or retry/);
+  assert.match(findings[6] ?? "", /snapshot auto-update/);
+  assert.match(findings[7] ?? "", /fixed sleep or retry/);
+  assert.match(findings[8] ?? "", /snapshot auto-update/);
+  assert.match(findings[9] ?? "", /fixed sleep or retry/);
+  assert.match(findings[10] ?? "", /grew by 1/);
 
   // Net-zero suppression move passes
   assert.deepEqual(
@@ -346,5 +355,95 @@ test("U-10: external config in JIGU_CONFIG_DIR/repos/<slug>.json is loaded when 
     else process.env.JIGU_CONFIG_DIR = prev;
     r.cleanup();
     rmSync(cfgRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
+test("U-11: loadBaseRepoConfig fails closed on invalid base JSON and translates legacy protected_acceptance_tests for v4 migration", () => {
+  const r = tempRepo();
+  try {
+    writeConfig(r.dir, "{not valid json");
+    r.git(["add", "-A"]);
+    r.git(["commit", "-q", "-m", "bad base"]);
+    const badBase = r.git(["rev-parse", "HEAD"]);
+    const badLoad = loadBaseRepoConfig(r.dir, badBase);
+    assert.equal(badLoad.status, "invalid");
+    assert.ok(
+      detectGatesConfigWeakening(badLoad, { config: BASE_CFG, exists: true })[0]?.startsWith("base_config_invalid:"),
+    );
+
+    // Legacy v3 config with protected_acceptance_tests -> migrating to audit_paths passes without base_config_invalid
+    writeConfig(r.dir, {
+      default_gates: [{ name: "unit", cmd: ["npm", "test"] }],
+      protected_acceptance_tests: ["e2e/**"],
+    });
+    r.git(["add", "-A"]);
+    r.git(["commit", "-q", "-m", "v3 base"]);
+    const v3Base = r.git(["rev-parse", "HEAD"]);
+    writeConfig(r.dir, {
+      default_gates: [{ name: "unit", cmd: ["npm", "test"] }],
+      audit_paths: ["e2e/**"],
+    });
+    const migratedBase = loadBaseRepoConfig(r.dir, v3Base);
+    assert.equal(migratedBase.status, "ok");
+    assert.deepEqual(detectGatesConfigWeakening(migratedBase, loadRepoConfig(r.dir)), []);
+  } finally {
+    r.cleanup();
+  }
+});
+
+test("U-12: symlinked/junctioned .jigu directory is refused", (t) => {
+  const r = tempRepo();
+  const outside = mkdtempSync(join(tmpdir(), "jigu-dir-outside-"));
+  try {
+    writeFileSync(join(outside, "gates.json"), JSON.stringify({ default_gates: [] }), "utf8");
+    try {
+      symlinkSync(outside, join(r.dir, ".jigu"), process.platform === "win32" ? "junction" : "dir");
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (process.platform === "win32" && (code === "EPERM" || code === "EACCES")) {
+        t.skip("Windows directory symlink/junction unavailable");
+        return;
+      }
+      throw err;
+    }
+    assert.throws(() => loadRepoConfig(r.dir), /must be a regular directory/);
+  } finally {
+    r.cleanup();
+    rmSync(outside, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
+test("U-13: diffLineChangesSince strips prefixes cleanly even under diff.mnemonicPrefix=true", () => {
+  const r = tempRepo();
+  try {
+    r.git(["config", "diff.mnemonicPrefix", "true"]);
+    mkdirSync(join(r.dir, ".github", "workflows"), { recursive: true });
+    writeFileSync(join(r.dir, ".github", "workflows", "ci.yml"), "run: vitest\n", "utf8");
+    r.git(["add", "-A"]);
+    r.git(["commit", "-q", "-m", "init"]);
+    const base = r.git(["rev-parse", "HEAD"]);
+    writeFileSync(join(r.dir, ".github", "workflows", "ci.yml"), "run: vitest -u\n", "utf8");
+    const changes = diffLineChangesSince(r.dir, base);
+    assert.ok(changes.some((c) => c.path === ".github/workflows/ci.yml" && c.sign === "+"));
+    const findings = scanDiffForIntegrityViolations(changes);
+    assert.equal(findings.length, 1);
+    assert.match(findings[0] ?? "", /snapshot auto-update/);
+  } finally {
+    r.cleanup();
+  }
+});
+
+test("U-14: shipped verification-harness template and dot_config/jigu/repos/*.json match RepoGatesConfigSchema", () => {
+  const dotfilesHome = resolve(import.meta.dirname, "../..");
+  const targets = [
+    join(dotfilesHome, "dot_agents", "skills", "verification-harness", "templates", "gates.json"),
+    ...readdirSync(join(dotfilesHome, "dot_config", "jigu", "repos"))
+      .filter((f) => f.endsWith(".json"))
+      .map((f) => join(dotfilesHome, "dot_config", "jigu", "repos", f)),
+  ];
+  assert.ok(targets.length >= 4);
+  for (const filePath of targets) {
+    const parsed = RepoGatesConfigSchema.safeParse(JSON.parse(readFileSync(filePath, "utf8")));
+    assert.equal(parsed.success, true, `${filePath}: ${parsed.success ? "" : parsed.error.message}`);
   }
 });

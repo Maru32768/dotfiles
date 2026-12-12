@@ -7,8 +7,8 @@ import {
   commonDir,
   currentBranch,
   defaultBranchName,
+  diffLineChangesBetween,
   headSha,
-  isAncestor,
   mergeBase,
   remoteDefaultHead,
   repoTop,
@@ -16,6 +16,7 @@ import {
   tryRepoTop,
   tryResolveCommitSha,
 } from "../git.ts";
+import { scanDiffForIntegrityViolations } from "../integrity.ts";
 import { BUILTIN_INTEGRITY_GATE } from "../types.ts";
 
 const ZERO_SHA = "0".repeat(40);
@@ -290,6 +291,12 @@ function runGuardInner(cwd: string, opts: GuardOptions): number {
       } else {
         const effectiveCfg =
           commitCfg.status === "ok" ? commitCfg.config : worktreeCfg.source === "external" ? worktreeCfg.config : null;
+        const expectedConfigHash =
+          commitCfg.status === "ok"
+            ? commitCfg.rawHash
+            : worktreeCfg.source === "external"
+              ? worktreeCfg.rawHash
+              : "none";
 
         let lastFailureReason: string | null = null;
         let lastNext = "jigu gate";
@@ -301,13 +308,43 @@ function runGuardInner(cwd: string, opts: GuardOptions): number {
             lastNext = "jigu gate";
             continue;
           }
-          if (mb && v.base_sha !== mb && !isAncestor(top, v.base_sha, mb)) {
+          if (v.repo_config_hash !== expectedConfigHash) {
+            lastFailureReason = "gates_config_changed_since_verification";
+            lastNext = "jigu gate";
+            continue;
+          }
+          if (effectiveCfg) {
+            const missingDefaults = (effectiveCfg.default_gates ?? [])
+              .filter((g) => !passedNames.has(g.name))
+              .map((g) => g.name);
+            if (missingDefaults.length > 0) {
+              lastFailureReason = `missing_default_gates:${missingDefaults.join(",")}`;
+              lastNext = "jigu gate";
+              continue;
+            }
+          }
+          if (mb && v.base_sha !== mb) {
             const baseCfgAtMb = loadBaseRepoConfig(top, mb);
             const worktreeForCheck =
               commitCfg.status === "ok" ? { config: commitCfg.config, exists: true } : { config: {}, exists: false };
             const weakenings = detectGatesConfigWeakening(baseCfgAtMb, worktreeForCheck);
             if (weakenings.length > 0) {
               lastFailureReason = `unverified_gates_config_weakening:${weakenings.join(",")}`;
+              lastNext = `jigu gate --base ${mb.slice(0, 8)}`;
+              continue;
+            }
+            const ignorePathsAtMb =
+              baseCfgAtMb.status === "ok"
+                ? (baseCfgAtMb.config.integrity?.ignore_paths ?? [])
+                : worktreeCfg.source === "external"
+                  ? (worktreeCfg.config.integrity?.ignore_paths ?? [])
+                  : [];
+            const rangeViolations = scanDiffForIntegrityViolations(
+              diffLineChangesBetween(top, mb, upd.localSha),
+              ignorePathsAtMb,
+            );
+            if (rangeViolations.length > 0) {
+              lastFailureReason = "unverified_integrity_violations_for_push_range";
               lastNext = `jigu gate --base ${mb.slice(0, 8)}`;
               continue;
             }
@@ -318,6 +355,15 @@ function runGuardInner(cwd: string, opts: GuardOptions): number {
                 .map((a) => a.name);
               if (missingAddons.length > 0) {
                 lastFailureReason = `missing_path_addons_for_push_range:${missingAddons.join(",")}`;
+                lastNext = `jigu gate --base ${mb.slice(0, 8)}`;
+                continue;
+              }
+              const usesBasePlaceholder = [
+                ...(effectiveCfg.default_gates ?? []),
+                ...(effectiveCfg.path_addons ?? []),
+              ].some((g) => g.cmd.some((part) => part.includes("{base_sha}")));
+              if (usesBasePlaceholder) {
+                lastFailureReason = "base_sha_mismatch_for_push_range";
                 lastNext = `jigu gate --base ${mb.slice(0, 8)}`;
                 continue;
               }

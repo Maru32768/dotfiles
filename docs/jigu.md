@@ -59,10 +59,10 @@ flowchart LR
 
 - **保存ルート**: `~/.local/state/jigu/`(環境変数`JIGU_STATE_DIR`で変更可)
 - **`jigu.sqlite`**(スキーマ版`PRAGMA user_version = 4`):
-  - `verifications`: 通過済みツリー証跡(`repo_root`, `git_common_dir`, `branch`, `base_sha`, `head_sha`, `tree_hash`, `input_fingerprint`, `gate_def_hash`, `passed_gates_json`, `oracle_diff_json`, `diff_summary_json`, `dirty_worktree`, `created_at`)
+  - `verifications`: 通過済みツリー証跡(`repo_root`, `git_common_dir`, `branch`, `base_sha`, `head_sha`, `tree_hash`, `input_fingerprint`, `gate_def_hash`, `repo_config_hash`, `passed_gates_json`, `oracle_diff_json`, `diff_summary_json`, `dirty_worktree`, `created_at`)
   - `gate_results`: 各ゲートの実行履歴(`gate_name`, `kind`, `cmd_json`, `exit_code`, `outcome`, `input_fingerprint`, `tree_hash`, `head_sha`, `artifact_path`, `duration_ms`)
   - `events`: 監査･摩擦イベント(`FRICTION`, `WORKTREE_MUTATED_DURING_GATE`, `RECOVERED_STALE_OWNER`)
-  - `gate_locks`: リポジトリ+ブランチ単位の同時実行排他(`lock_key`, `owner_pid`, `started_at`。死んだPIDは自動で回収)
+  - `gate_locks`: worktree単位の同時実行排他(`lock_key`, `owner_pid`, `started_at`。死んだPIDは自動で回収、並列worktree同士は衝突しない)
   - `guard_events`: 関所イベント(`ALLOW`, `BLOCK`, `WARN`, `UNGATED_PUSH`, `SKIPPED`, `MANUAL_SKIP`)
   - `manual_skips`: コミットSHA単位の1回限り非常迂回(`jigu skip --reason`)
 - **`artifacts/<scope>/`**: 各ゲートの標準出力/標準エラーログと`{artifacts_dir}`経由の証跡ファイル

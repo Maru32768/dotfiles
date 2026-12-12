@@ -10,14 +10,17 @@ import {
 import { diffLineChangesSince, type DiffLineChange } from "./git.ts";
 
 const SNAPSHOT_UPDATE_RE =
-  /--update-?snapshots?|--snapshot-update|\binsta\s+(?:accept|review)\b|\b(?:jest|vitest)[^;&|]*[ \t]-u(?:[^A-Za-z0-9_-]|$)/i;
+  /--update-?snapshots?|--snapshot-update|\binsta\s+(?:accept|review)\b|\b(?:jest|vitest)[^;&|\n]*(?:[ \t]|["']\s*,\s*["'])-u(?:[^A-Za-z0-9_-]|$)/i;
 const WAIT_FOR_TIMEOUT_RE = /\bwaitForTimeout\s*\(/;
-const RETRY_FLAG_RE = /--retries(?:=|[ \t]+[0-9])/;
-const TEST_ONLY_RE = /\b(?:test|it|describe|suite|context|specify)\.only\s*\(|^\s*(?:fdescribe|fit)\s*\(/;
+const RETRY_FLAG_RE = /--retries(?:=|[ \t]+[0-9]|["']\s*,\s*["']?[0-9])/;
+const TEST_ONLY_RE =
+  /\b(?:test|it|describe|suite|context|specify)\.only(?:\.each)?\s*\(|^\s*(?:fdescribe|fit)(?:\.each)?\s*\(/;
 const TEST_SKIP_RE =
-  /\b(?:test|it|describe|suite|context|specify)\.skip\s*\(|^\s*(?:xdescribe|xit|xtest)\s*\(|#\[ignore(?:\(|])|@pytest\.mark\.skip\b|@Disabled\b/;
-const SUPPRESSION_RE =
-  /eslint-disable|oxlint-disable|#\[allow\(|@ts-ignore|@ts-expect-error|#\s*type:\s*ignore|(?:^|[^A-Za-z_])as any(?:[^A-Za-z_]|$)/;
+  /\b(?:test|it|describe|suite|context|specify)\.skip(?:\.each)?\s*\(|^\s*(?:xdescribe|xit|xtest)(?:\.each)?\s*\(|@pytest\.mark\.skip\b|@Disabled\b/;
+// Rust unit tests routinely live inside #[cfg(test)] modules in src/*.rs, not only under tests/.
+const RUST_IGNORE_RE = /#\[ignore(?:\s*=|\s*\(|\])/;
+const SUPPRESSION_RE_G =
+  /eslint-disable|oxlint-disable|#\[allow\(|@ts-ignore|@ts-expect-error|#\s*type:\s*ignore|(?:^|[^A-Za-z_])as any(?=$|[^A-Za-z_])/g;
 const COMMENT_LINE_RE = /^\s*(?:\/\/|#(?:$|[^[]))/;
 const PRINTF_FIXTURE_RE = /^\s*printf[ \t]/;
 
@@ -41,6 +44,7 @@ export function scanDiffForIntegrityViolations(changes: DiffLineChange[], ignore
 
     const testFile = isTestPath(norm);
     const scriptFile = isScriptPath(norm);
+    const rustFile = norm.endsWith(".rs");
     if (testFile && PRINTF_FIXTURE_RE.test(ch.line)) continue;
 
     const isComment = COMMENT_LINE_RE.test(ch.line);
@@ -64,20 +68,21 @@ export function scanDiffForIntegrityViolations(changes: DiffLineChange[], ignore
           `${norm}: focused test (.only/fit/fdescribe) added: ${ch.line.trim()}\n  Fix: remove .only/fit/fdescribe so the full suite runs.`,
         );
       }
-      if (testFile && TEST_SKIP_RE.test(ch.line)) {
+      if ((testFile && TEST_SKIP_RE.test(ch.line)) || ((testFile || rustFile) && RUST_IGNORE_RE.test(ch.line))) {
         findings.push(
           `${norm}: skipped/ignored test added: ${ch.line.trim()}\n  Fix: fix the failing test instead of skipping or ignoring it.`,
         );
       }
     }
 
-    // Suppressions are themselves comments (e.g. // @ts-ignore), so count both comment and code lines.
-    if (SUPPRESSION_RE.test(ch.line)) {
+    // Suppressions are themselves comments (e.g. // @ts-ignore), so count occurrences across all lines.
+    const matches = ch.line.match(SUPPRESSION_RE_G);
+    if (matches && matches.length > 0) {
       if (ch.sign === "+") {
-        supAdded += 1;
+        supAdded += matches.length;
         supLocations.push(`  ${norm}: ${ch.line.trim()}`);
       } else {
-        supRemoved += 1;
+        supRemoved += matches.length;
       }
     }
   }

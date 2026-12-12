@@ -143,6 +143,20 @@ export function cmdGate(cwd: string, opts: GateOptions): number {
 
       if (resolved.gates.length === 0) {
         if (!integrityRes.ok) {
+          const thrashGates =
+            consecutiveFailuresForGate(db, top, cd, branch, BUILTIN_INTEGRITY_GATE) >= THRASH_FAILURE_THRESHOLD
+              ? [BUILTIN_INTEGRITY_GATE]
+              : [];
+          const thrashWarning = thrashGates.length > 0;
+          if (thrashWarning) {
+            inTx(db, () => {
+              recordEvent(db, top, cd, branch, "FRICTION", {
+                kind: "THRASH_WARNING",
+                gates: thrashGates,
+                threshold: THRASH_FAILURE_THRESHOLD,
+              });
+            });
+          }
           const out = {
             ok: false,
             verified: false,
@@ -154,8 +168,8 @@ export function cmdGate(cwd: string, opts: GateOptions): number {
             oracle_diff: oracleDiff,
             integrity_findings: integrityRes.findings,
             results,
-            thrash_warning: false,
-            thrash_gates: [] as string[],
+            thrash_warning: thrashWarning,
+            thrash_gates: thrashGates,
             next: "jigu gate",
           };
           if (opts.asJson) {
@@ -277,8 +291,8 @@ export function cmdGate(cwd: string, opts: GateOptions): number {
         if (verified) {
           const passedGates = results.map((r) => r.gate);
           db.prepare(
-            `INSERT INTO verifications(repo_root, git_common_dir, branch, base_sha, head_sha, tree_hash, input_fingerprint, gate_def_hash, passed_gates_json, oracle_diff_json, diff_summary_json, dirty_worktree, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO verifications(repo_root, git_common_dir, branch, base_sha, head_sha, tree_hash, input_fingerprint, gate_def_hash, repo_config_hash, passed_gates_json, oracle_diff_json, diff_summary_json, dirty_worktree, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           ).run(
             top,
             cd,
@@ -288,6 +302,7 @@ export function cmdGate(cwd: string, opts: GateOptions): number {
             initialTree,
             initialFp,
             resolved.gateDefHash,
+            resolved.worktree.rawHash,
             JSON.stringify(passedGates),
             JSON.stringify(oracleDiff),
             JSON.stringify(diffSummary),

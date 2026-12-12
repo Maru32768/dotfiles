@@ -34,7 +34,7 @@ export function isScriptPath(filePath: string): boolean {
   );
 }
 
-function parseRepoConfig(raw: string, where: string): RepoGatesConfig {
+function parseRepoConfig(raw: string, where: string, allowLegacyKeys = false): RepoGatesConfig {
   let parsedJson: unknown;
   try {
     parsedJson = JSON.parse(raw);
@@ -42,6 +42,17 @@ function parseRepoConfig(raw: string, where: string): RepoGatesConfig {
     throw new Error(`Invalid JSON in ${where}: ${err instanceof Error ? err.message : String(err)}`, {
       cause: err,
     });
+  }
+  // When reading a pre-v4 base commit, translate legacy protected_acceptance_tests -> audit_paths so migration commits pass.
+  if (allowLegacyKeys && parsedJson && typeof parsedJson === "object" && !Array.isArray(parsedJson)) {
+    const obj = { ...(parsedJson as Record<string, unknown>) };
+    if ("protected_acceptance_tests" in obj) {
+      if (!("audit_paths" in obj)) {
+        obj.audit_paths = obj.protected_acceptance_tests;
+      }
+      delete obj.protected_acceptance_tests;
+    }
+    parsedJson = obj;
   }
   const result = RepoGatesConfigSchema.safeParse(parsedJson);
   if (!result.success) {
@@ -125,7 +136,9 @@ export function loadRepoConfig(top: string): LoadedRepoConfig {
 }
 
 export type BaseRepoConfig =
-  { status: "missing" } | { status: "invalid"; reason: string } | { status: "ok"; config: RepoGatesConfig };
+  | { status: "missing" }
+  | { status: "invalid"; reason: string }
+  | { status: "ok"; config: RepoGatesConfig; rawHash: string };
 
 // Throws (exit 2) when git cannot answer, so a read failure never passes for "the base had no config".
 export function loadBaseRepoConfig(top: string, baseSha: string): BaseRepoConfig {
@@ -146,7 +159,11 @@ export function loadBaseRepoConfig(top: string, baseSha: string): BaseRepoConfig
     throw new Error(`Cannot read .jigu/gates.json of base ${baseSha}: ${blob.stderr}`);
   }
   try {
-    return { status: "ok", config: parseRepoConfig(blob.stdout, `${baseSha}:.jigu/gates.json`) };
+    return {
+      status: "ok",
+      config: parseRepoConfig(blob.stdout, `${baseSha}:.jigu/gates.json`, true),
+      rawHash: sha256(blob.stdout),
+    };
   } catch (err) {
     return { status: "invalid", reason: err instanceof Error ? err.message : String(err) };
   }

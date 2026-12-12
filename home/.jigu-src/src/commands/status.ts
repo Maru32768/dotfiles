@@ -86,20 +86,25 @@ export function cmdStatus(cwd: string, opts: StatusOptions): number {
   const db = openDb();
   try {
     let resolvedGateDefHash: string | null = null;
+    let resolvedConfigHash = "none";
     let requiredGateNames: string[] = [];
     let auditPaths: string[] = [];
     if (!configInfo.error) {
       const resolved = resolveGates(top, baseSha, []);
       resolvedGateDefHash = resolved.gateDefHash;
+      resolvedConfigHash = resolved.worktree.rawHash;
       requiredGateNames = [BUILTIN_INTEGRITY_GATE, ...resolved.gates.map((g) => g.name)];
       auditPaths = resolved.auditPaths;
     }
 
     const candidates = findVerificationsForTree(db, top, worktreeTree);
     const matched = candidates.find((v) => {
-      if (resolvedGateDefHash && v.gate_def_hash === resolvedGateDefHash) return true;
+      if (v.repo_config_hash !== resolvedConfigHash) return false;
+      if (resolvedGateDefHash && v.gate_def_hash === resolvedGateDefHash && v.base_sha === baseSha) return true;
       const passed = new Set(parsePassedGates(v.passed_gates_json));
-      return requiredGateNames.length > 0 && requiredGateNames.every((name) => passed.has(name));
+      return (
+        v.base_sha === baseSha && requiredGateNames.length > 0 && requiredGateNames.every((name) => passed.has(name))
+      );
     });
     const verified = Boolean(matched);
 

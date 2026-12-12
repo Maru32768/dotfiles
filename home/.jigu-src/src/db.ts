@@ -38,6 +38,18 @@ function isSqliteBusy(err: unknown): boolean {
   return /database is locked|SQLITE_BUSY/i.test(msg);
 }
 
+function ensureColumn(db: DatabaseSync, table: string, column: string, definition: string): void {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  if (!cols.some((c) => c.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
+
+function readUserVersion(db: DatabaseSync): number {
+  const verRow = db.prepare("PRAGMA user_version").get() as { user_version?: number } | undefined;
+  return verRow?.user_version ?? 0;
+}
+
 function initSchema(db: DatabaseSync): void {
   db.exec("PRAGMA busy_timeout = 10000;");
   db.exec(`
@@ -46,100 +58,101 @@ function initSchema(db: DatabaseSync): void {
     PRAGMA foreign_keys = ON;
   `);
 
-  const verRow = db.prepare("PRAGMA user_version").get() as { user_version?: number } | undefined;
-  const currentVersion = verRow?.user_version ?? 0;
+  // Fast-path check outside lock, then re-verify inside BEGIN IMMEDIATE so concurrent openers cannot drop tables twice.
+  if (readUserVersion(db) < SCHEMA_VERSION) {
+    inTx(db, () => {
+      if (readUserVersion(db) >= SCHEMA_VERSION) return;
+      db.exec(`
+        DROP TABLE IF EXISTS events;
+        DROP TABLE IF EXISTS gate_results;
+        DROP TABLE IF EXISTS runs;
+        DROP TABLE IF EXISTS verifications;
+        DROP TABLE IF EXISTS gate_locks;
 
-  // v4 drops the v3 stateful runs/FSM tables while preserving guard_events and manual_skips history.
-  if (currentVersion < SCHEMA_VERSION) {
-    db.exec(`
-      BEGIN IMMEDIATE;
-      DROP TABLE IF EXISTS events;
-      DROP TABLE IF EXISTS gate_results;
-      DROP TABLE IF EXISTS runs;
-      DROP TABLE IF EXISTS verifications;
-      DROP TABLE IF EXISTS gate_locks;
+        CREATE TABLE verifications (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          repo_root TEXT NOT NULL,
+          git_common_dir TEXT,
+          branch TEXT NOT NULL,
+          base_sha TEXT NOT NULL,
+          head_sha TEXT NOT NULL,
+          tree_hash TEXT NOT NULL,
+          input_fingerprint TEXT NOT NULL,
+          gate_def_hash TEXT NOT NULL,
+          repo_config_hash TEXT NOT NULL DEFAULT 'none',
+          passed_gates_json TEXT NOT NULL,
+          oracle_diff_json TEXT NOT NULL,
+          diff_summary_json TEXT NOT NULL,
+          dirty_worktree INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX idx_verifications_tree ON verifications(tree_hash, created_at DESC);
+        CREATE INDEX idx_verifications_repo_branch ON verifications(git_common_dir, branch, created_at DESC);
 
-      CREATE TABLE verifications (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        repo_root TEXT NOT NULL,
-        git_common_dir TEXT,
-        branch TEXT NOT NULL,
-        base_sha TEXT NOT NULL,
-        head_sha TEXT NOT NULL,
-        tree_hash TEXT NOT NULL,
-        input_fingerprint TEXT NOT NULL,
-        gate_def_hash TEXT NOT NULL,
-        passed_gates_json TEXT NOT NULL,
-        oracle_diff_json TEXT NOT NULL,
-        diff_summary_json TEXT NOT NULL,
-        dirty_worktree INTEGER NOT NULL DEFAULT 0,
-        created_at TEXT NOT NULL
-      );
-      CREATE INDEX idx_verifications_tree ON verifications(tree_hash, created_at DESC);
-      CREATE INDEX idx_verifications_repo_branch ON verifications(git_common_dir, branch, created_at DESC);
+        CREATE TABLE gate_results (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          repo_root TEXT NOT NULL,
+          git_common_dir TEXT,
+          branch TEXT NOT NULL,
+          gate_name TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          cmd_json TEXT NOT NULL,
+          exit_code INTEGER NOT NULL,
+          outcome TEXT NOT NULL,
+          input_fingerprint TEXT NOT NULL,
+          tree_hash TEXT NOT NULL,
+          head_sha TEXT NOT NULL,
+          artifact_path TEXT,
+          duration_ms INTEGER NOT NULL,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX idx_gate_results_fp ON gate_results(git_common_dir, gate_name, input_fingerprint);
+        CREATE INDEX idx_gate_results_thrash ON gate_results(git_common_dir, branch, gate_name, id DESC);
 
-      CREATE TABLE gate_results (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        repo_root TEXT NOT NULL,
-        git_common_dir TEXT,
-        branch TEXT NOT NULL,
-        gate_name TEXT NOT NULL,
-        kind TEXT NOT NULL,
-        cmd_json TEXT NOT NULL,
-        exit_code INTEGER NOT NULL,
-        outcome TEXT NOT NULL,
-        input_fingerprint TEXT NOT NULL,
-        tree_hash TEXT NOT NULL,
-        head_sha TEXT NOT NULL,
-        artifact_path TEXT,
-        duration_ms INTEGER NOT NULL,
-        created_at TEXT NOT NULL
-      );
-      CREATE INDEX idx_gate_results_fp ON gate_results(git_common_dir, gate_name, input_fingerprint);
-      CREATE INDEX idx_gate_results_thrash ON gate_results(git_common_dir, branch, gate_name, id DESC);
+        CREATE TABLE events (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          repo_root TEXT NOT NULL,
+          git_common_dir TEXT,
+          branch TEXT,
+          event_type TEXT NOT NULL,
+          payload_json TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
 
-      CREATE TABLE events (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        repo_root TEXT NOT NULL,
-        git_common_dir TEXT,
-        branch TEXT,
-        event_type TEXT NOT NULL,
-        payload_json TEXT NOT NULL,
-        created_at TEXT NOT NULL
-      );
+        CREATE TABLE gate_locks (
+          lock_key TEXT PRIMARY KEY,
+          owner_pid INTEGER NOT NULL,
+          started_at TEXT NOT NULL
+        );
 
-      CREATE TABLE gate_locks (
-        lock_key TEXT PRIMARY KEY,
-        owner_pid INTEGER NOT NULL,
-        started_at TEXT NOT NULL
-      );
+        CREATE TABLE IF NOT EXISTS guard_events (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          repo_root TEXT NOT NULL,
+          git_common_dir TEXT,
+          branch TEXT,
+          action TEXT NOT NULL,
+          decision TEXT NOT NULL,
+          reason TEXT,
+          target_ref TEXT,
+          target_sha TEXT,
+          run_id TEXT,
+          created_at TEXT NOT NULL
+        );
 
-      CREATE TABLE IF NOT EXISTS guard_events (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        repo_root TEXT NOT NULL,
-        git_common_dir TEXT,
-        branch TEXT,
-        action TEXT NOT NULL,
-        decision TEXT NOT NULL,
-        reason TEXT,
-        target_ref TEXT,
-        target_sha TEXT,
-        run_id TEXT,
-        created_at TEXT NOT NULL
-      );
+        CREATE TABLE IF NOT EXISTS manual_skips (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          git_common_dir TEXT NOT NULL,
+          commit_sha TEXT NOT NULL,
+          reason TEXT NOT NULL,
+          used_at TEXT,
+          created_at TEXT NOT NULL
+        );
 
-      CREATE TABLE IF NOT EXISTS manual_skips (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        git_common_dir TEXT NOT NULL,
-        commit_sha TEXT NOT NULL,
-        reason TEXT NOT NULL,
-        used_at TEXT,
-        created_at TEXT NOT NULL
-      );
-
-      PRAGMA user_version = ${SCHEMA_VERSION};
-      COMMIT;
-    `);
+        PRAGMA user_version = ${SCHEMA_VERSION};
+      `);
+    });
+  } else {
+    ensureColumn(db, "verifications", "repo_config_hash", "TEXT NOT NULL DEFAULT 'none'");
   }
 }
 
@@ -220,20 +233,21 @@ export function recordGuardEvent(db: DatabaseSync, input: GuardEventInput): void
   );
 }
 
+// Lock per worktree root so parallel linked worktrees (including detached HEADs) never collide.
 export function claimGateLock(
   db: DatabaseSync,
   repoRoot: string,
   gitCommonDir: string | null,
   branch: string,
 ): { lockKey: string; recoveredStalePid: number | null } {
-  const lockKey = `${gitCommonDir ?? repoRoot}::${branch}`;
+  const lockKey = resolve(repoRoot);
   return inTx(db, () => {
     const existing = db.prepare("SELECT owner_pid FROM gate_locks WHERE lock_key = ?").get(lockKey) as
       { owner_pid: number } | undefined;
     let recoveredStalePid: number | null = null;
     if (existing && existing.owner_pid !== process.pid) {
       if (isPidAlive(existing.owner_pid)) {
-        throw new Error(`Another jigu gate process (pid=${existing.owner_pid}) is already running on ${branch}.`);
+        throw new Error(`Another jigu gate process (pid=${existing.owner_pid}) is already running in ${lockKey}.`);
       }
       recoveredStalePid = existing.owner_pid;
       recordEvent(db, repoRoot, gitCommonDir, branch, "RECOVERED_STALE_OWNER", {
@@ -332,8 +346,7 @@ export function hasPriorFailureForFingerprint(
   return Boolean(row);
 }
 
-// Counts consecutive TEST_FAILED outcomes for a gate on this branch, skipping ENV_BLOCKED so environment outages
-// never trigger false thrash warnings.
+// Filters ENV_BLOCKED in SQL before LIMIT so long environment outages cannot push earlier failures out of the window.
 export function consecutiveFailuresForGate(
   db: DatabaseSync,
   top: string,
@@ -347,14 +360,14 @@ export function consecutiveFailuresForGate(
       ? db
           .prepare(
             `SELECT outcome FROM gate_results
-             WHERE (git_common_dir = ? OR repo_root = ?) AND branch = ? AND gate_name = ?
+             WHERE (git_common_dir = ? OR repo_root = ?) AND branch = ? AND gate_name = ? AND outcome != 'ENV_BLOCKED'
              ORDER BY id DESC LIMIT ?`,
           )
           .all(cd, top, branch, gateName, limit)
       : db
           .prepare(
             `SELECT outcome FROM gate_results
-             WHERE repo_root = ? AND branch = ? AND gate_name = ?
+             WHERE repo_root = ? AND branch = ? AND gate_name = ? AND outcome != 'ENV_BLOCKED'
              ORDER BY id DESC LIMIT ?`,
           )
           .all(top, branch, gateName, limit)
@@ -362,7 +375,6 @@ export function consecutiveFailuresForGate(
 
   let count = 0;
   for (const r of rows) {
-    if (r.outcome === "ENV_BLOCKED") continue;
     if (r.outcome === "TEST_FAILED") count += 1;
     else break;
   }

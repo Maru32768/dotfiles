@@ -80,6 +80,7 @@ export interface VerificationRow {
   tree_hash: string;
   input_fingerprint: string;
   gate_def_hash: string;
+  repo_config_hash: string;
   passed_gates_json: string;
   oracle_diff_json: string;
   diff_summary_json: string;

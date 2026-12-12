@@ -216,20 +216,12 @@ export interface DiffLineChange {
   line: string;
 }
 
-export function diffLineChangesSince(top: string, baseSha: string): DiffLineChange[] {
-  const res = spawnSync(
-    "git",
-    ["-C", top, "-c", "core.quotePath=false", "diff", "--no-ext-diff", "--no-color", "--no-renames", "-U0", baseSha],
-    { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
-  );
-  if (res.status !== 0) {
-    throw new Error(`git diff -U0 failed: ${(res.stderr ?? "").trim()}`);
-  }
+function parseUnifiedZeroDiff(raw: string): DiffLineChange[] {
   const out: DiffLineChange[] = [];
   let inHeader = false;
   let oldPath = "";
   let curPath = "";
-  for (const rawLine of (res.stdout ?? "").split(/\r?\n/)) {
+  for (const rawLine of raw.split(/\r?\n/)) {
     if (rawLine.startsWith("diff --git ")) {
       inHeader = true;
       oldPath = "";
@@ -254,6 +246,32 @@ export function diffLineChangesSince(top: string, baseSha: string): DiffLineChan
       out.push({ path: curPath, sign: rawLine[0] as "+" | "-", line: rawLine.slice(1) });
     }
   }
+  return out;
+}
+
+export function diffLineChangesSince(top: string, baseSha: string): DiffLineChange[] {
+  const res = spawnSync(
+    "git",
+    [
+      "-C",
+      top,
+      "-c",
+      "core.quotePath=false",
+      "diff",
+      "--no-ext-diff",
+      "--no-color",
+      "--no-renames",
+      "--src-prefix=a/",
+      "--dst-prefix=b/",
+      "-U0",
+      baseSha,
+    ],
+    { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+  );
+  if (res.status !== 0) {
+    throw new Error(`git diff -U0 failed: ${(res.stderr ?? "").trim()}`);
+  }
+  const out = parseUnifiedZeroDiff(res.stdout ?? "");
 
   for (const rel of untrackedFiles(top)) {
     const lines = readUntrackedTextLines(top, rel);
@@ -263,6 +281,32 @@ export function diffLineChangesSince(top: string, baseSha: string): DiffLineChan
     }
   }
   return out;
+}
+
+export function diffLineChangesBetween(top: string, baseSha: string, targetSha: string): DiffLineChange[] {
+  const res = spawnSync(
+    "git",
+    [
+      "-C",
+      top,
+      "-c",
+      "core.quotePath=false",
+      "diff",
+      "--no-ext-diff",
+      "--no-color",
+      "--no-renames",
+      "--src-prefix=a/",
+      "--dst-prefix=b/",
+      "-U0",
+      baseSha,
+      targetSha,
+    ],
+    { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+  );
+  if (res.status !== 0) {
+    throw new Error(`git diff -U0 ${baseSha} ${targetSha} failed: ${(res.stderr ?? "").trim()}`);
+  }
+  return parseUnifiedZeroDiff(res.stdout ?? "");
 }
 
 export function isAncestor(top: string, ancestorSha: string, descendantRef: string): boolean {
@@ -283,11 +327,19 @@ export function tryCommitTree(top: string, sha: string): string | null {
 }
 
 export function remoteDefaultHead(top: string, remote = "origin"): string | null {
-  const res = git(top, ["rev-parse", "--verify", "--quiet", `refs/remotes/${remote}/HEAD^{commit}`]);
-  if (res.rc === 0 && res.stdout) return res.stdout;
+  const defBranch = defaultBranchName(top, remote);
+  const candidates = [
+    `refs/remotes/${remote}/HEAD`,
+    `refs/remotes/${remote}/${defBranch}`,
+    `refs/remotes/${remote}/main`,
+    `refs/remotes/${remote}/master`,
+  ];
   if (remote !== "origin") {
-    const fallback = git(top, ["rev-parse", "--verify", "--quiet", "refs/remotes/origin/HEAD^{commit}"]);
-    if (fallback.rc === 0 && fallback.stdout) return fallback.stdout;
+    candidates.push("refs/remotes/origin/HEAD", "refs/remotes/origin/main", "refs/remotes/origin/master");
+  }
+  for (const ref of candidates) {
+    const res = git(top, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+    if (res.rc === 0 && res.stdout) return res.stdout;
   }
   return null;
 }

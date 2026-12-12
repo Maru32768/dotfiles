@@ -299,3 +299,108 @@ test("G6: status --brief and setup/doctor work cleanly", () => {
     env.cleanup();
   }
 });
+
+test("G7: guard blocks --base HEAD bypass hiding integrity violations and rejects stale verification after external config edit", () => {
+  const env = makeRepoWithRemote(true);
+  try {
+    const baseSha = gitIn(env.repo, ["rev-parse", "HEAD"]);
+    mkdirSync(join(env.repo, "tests"), { recursive: true });
+    writeFileSync(join(env.repo, "tests", "cheat.test.ts"), "test.only('sneak', () => {});\n", "utf8");
+    gitIn(env.repo, ["add", "-A"]);
+    gitIn(env.repo, ["commit", "-qm", "sneak cheat"]);
+    const cheatSha = gitIn(env.repo, ["rev-parse", "HEAD"]);
+
+    // Running gate with --base HEAD hides the committed diff from gate, but guard must still block on push range
+    assert.equal(runJigu(env.repo, env.stateDir, ["gate", "--base", "HEAD", "--json"]).rc, 0);
+    const blocked = runJigu(env.repo, env.stateDir, ["guard", "pre-push", "--stdin", "--json"], {
+      input: `refs/heads/main ${cheatSha} refs/heads/main ${baseSha}\n`,
+    });
+    assert.equal(blocked.rc, 1);
+    assert.match(blocked.stdout, /unverified_integrity_violations_for_push_range/);
+  } finally {
+    env.cleanup();
+  }
+
+  // External config command edit invalidates both status and guard
+  const ext = makeRepoWithRemote(false);
+  try {
+    const cfgDir = join(ext.stateDir, "..", "config", "repos");
+    mkdirSync(cfgDir, { recursive: true });
+    const cfgPath = join(cfgDir, "repo.json");
+    writeFileSync(
+      cfgPath,
+      JSON.stringify({ default_gates: [{ name: "unit", cmd: [process.execPath, "-e", "process.exit(0)"] }] }),
+      "utf8",
+    );
+    const baseSha = gitIn(ext.repo, ["rev-parse", "HEAD"]);
+    writeFileSync(join(ext.repo, "src", "app.js"), "export const x = 9;\n", "utf8");
+    gitIn(ext.repo, ["commit", "-qam", "ext change"]);
+    const headSha = gitIn(ext.repo, ["rev-parse", "HEAD"]);
+
+    assert.equal(runJigu(ext.repo, ext.stateDir, ["gate", "--json"]).rc, 0);
+    assert.equal(
+      (JSON.parse(runJigu(ext.repo, ext.stateDir, ["status", "--json"]).stdout) as { verified: boolean }).verified,
+      true,
+    );
+
+    // Mutate command of the same gate name in external config
+    writeFileSync(
+      cfgPath,
+      JSON.stringify({ default_gates: [{ name: "unit", cmd: [process.execPath, "-e", "process.exit(0); // v2"] }] }),
+      "utf8",
+    );
+    assert.equal(
+      (JSON.parse(runJigu(ext.repo, ext.stateDir, ["status", "--json"]).stdout) as { verified: boolean }).verified,
+      false,
+    );
+    const blockedExt = runJigu(ext.repo, ext.stateDir, ["guard", "pre-push", "--stdin", "--json"], {
+      input: `refs/heads/main ${headSha} refs/heads/main ${baseSha}\n`,
+    });
+    assert.equal(blockedExt.rc, 1);
+    assert.match(blockedExt.stdout, /gates_config_changed_since_verification/);
+  } finally {
+    ext.cleanup();
+  }
+});
+
+test("G8: repo without refs/remotes/origin/HEAD still resolves origin/main for gate diffs and blocks deleted .jigu/gates.json on PR", () => {
+  const env = makeRepoWithRemote(true);
+  try {
+    // Delete refs/remotes/origin/HEAD to simulate git init + git remote add + git push -u
+    gitIn(env.repo, ["remote", "set-head", "origin", "-d"]);
+
+    // 1. Committed change on main still triggers ui-check addon and diff_summary
+    writeFileSync(join(env.repo, "ui", "view.js"), "export const ui = 2;\n", "utf8");
+    gitIn(env.repo, ["commit", "-qam", "ui change"]);
+    const g = runJigu(env.repo, env.stateDir, ["gate", "--json"]);
+    assert.equal(g.rc, 0, g.stdout);
+    const gJson = JSON.parse(g.stdout) as {
+      diff_summary: { total_files: number };
+      results: Array<{ gate: string }>;
+    };
+    assert.equal(gJson.diff_summary.total_files, 1);
+    assert.ok(gJson.results.some((r) => r.gate === "ui-check"));
+
+    // 2. Feature branch deleting .jigu/gates.json is blocked on pr-create (not UNGATED_PUSH)
+    gitIn(env.repo, ["checkout", "-b", "feat/delete-cfg"]);
+    rmSync(join(env.repo, ".jigu", "gates.json"));
+    gitIn(env.repo, ["add", "-A"]);
+    gitIn(env.repo, ["commit", "-qm", "delete gates config"]);
+    const pr = runJigu(env.repo, env.stateDir, ["guard", "pre-push", "--action", "pr-create", "--json"]);
+    assert.equal(pr.rc, 1, pr.stdout);
+    assert.match(pr.stdout, /gates_config_deleted/);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("G9: Windows jigu.cmd propagates non-zero exit codes", (t) => {
+  if (process.platform !== "win32") {
+    t.skip("Windows-only launcher test");
+    return;
+  }
+  const cmdSrc = resolve(import.meta.dirname, "../../dot_local/bin/jigu.cmd");
+  assert.equal(existsSync(cmdSrc), true);
+  const raw = readFileSync(cmdSrc, "utf8");
+  assert.match(raw, /exit \/b/);
+});
