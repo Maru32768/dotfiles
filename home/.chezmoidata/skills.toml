@@ -93,12 +93,12 @@ commit = "e27ceeff60368cf6966b4ea00a5b9b36418ee9a0"
 [skills.code-review]
 repo = "mattpocock/skills"
 path = "skills/engineering/code-review"
-commit = "de544d8daf3a6da0c6e55fee8b0c136bef0b1b8e"
+commit = "8497ce434abe59d36dc159ef47d46b4f84912c4f"
 
 [skills.codebase-design]
 repo = "mattpocock/skills"
 path = "skills/engineering/codebase-design"
-commit = "de544d8daf3a6da0c6e55fee8b0c136bef0b1b8e"
+commit = "8497ce434abe59d36dc159ef47d46b4f84912c4f"
 
 [skills.correct]
 repo = "michael-denyer/pstack-claude"
@@ -118,22 +118,22 @@ commit = "9f54600a9446925935fd23ce4454272769a2b9d2"
 [skills.deploy-to-vercel]
 repo = "vercel-labs/agent-skills"
 path = "skills/deploy-to-vercel"
-commit = "5a37a6329fbad3666c3207392a6a7c0110e92efb"
+commit = "18e8440f8e9eebe072fe1617bf19af957e942a97"
 
 [skills.diagnosing-bugs]
 repo = "mattpocock/skills"
 path = "skills/engineering/diagnosing-bugs"
-commit = "de544d8daf3a6da0c6e55fee8b0c136bef0b1b8e"
+commit = "8497ce434abe59d36dc159ef47d46b4f84912c4f"
 
 [skills.domain-modeling]
 repo = "mattpocock/skills"
 path = "skills/engineering/domain-modeling"
-commit = "de544d8daf3a6da0c6e55fee8b0c136bef0b1b8e"
+commit = "8497ce434abe59d36dc159ef47d46b4f84912c4f"
 
 [skills.find-skills]
 repo = "vercel-labs/skills"
 path = "skills/find-skills"
-commit = "57217cf86ba38148a57af9e90d14a4c049558330"
+commit = "d6a9216cb6f70efaec9906aa923dd4a3d4b1f5a3"
 
 [skills.gh-stack]
 repo = "github/gh-stack"
@@ -143,12 +143,12 @@ commit = "80b6d6e910cc1b7eaa26b961d7721ade21084fed"
 [skills.grilling]
 repo = "mattpocock/skills"
 path = "skills/productivity/grilling"
-commit = "de544d8daf3a6da0c6e55fee8b0c136bef0b1b8e"
+commit = "8497ce434abe59d36dc159ef47d46b4f84912c4f"
 
 [skills.handoff]
 repo = "mattpocock/skills"
 path = "skills/productivity/handoff"
-commit = "de544d8daf3a6da0c6e55fee8b0c136bef0b1b8e"
+commit = "8497ce434abe59d36dc159ef47d46b4f84912c4f"
 
 [skills.how]
 repo = "michael-denyer/pstack-claude"
@@ -158,7 +158,7 @@ commit = "9f54600a9446925935fd23ce4454272769a2b9d2"
 [skills.improve-codebase-architecture]
 repo = "mattpocock/skills"
 path = "skills/engineering/improve-codebase-architecture"
-commit = "de544d8daf3a6da0c6e55fee8b0c136bef0b1b8e"
+commit = "8497ce434abe59d36dc159ef47d46b4f84912c4f"
 
 [skills.in-your-own-words]
 repo = "michael-denyer/pstack-claude"
@@ -198,7 +198,7 @@ commit = "9f54600a9446925935fd23ce4454272769a2b9d2"
 [skills.pr]
 repo = "mattpocock/skills"
 path = "skills/engineering/pr"
-commit = "de544d8daf3a6da0c6e55fee8b0c136bef0b1b8e"
+commit = "8497ce434abe59d36dc159ef47d46b4f84912c4f"
 
 [skills.principle-encode-lessons-in-structure]
 repo = "michael-denyer/pstack-claude"
@@ -208,7 +208,7 @@ commit = "9f54600a9446925935fd23ce4454272769a2b9d2"
 [skills.prototype]
 repo = "mattpocock/skills"
 path = "skills/engineering/prototype"
-commit = "de544d8daf3a6da0c6e55fee8b0c136bef0b1b8e"
+commit = "8497ce434abe59d36dc159ef47d46b4f84912c4f"
 
 [skills.reflect]
 repo = "michael-denyer/pstack-claude"
@@ -218,12 +218,12 @@ commit = "9f54600a9446925935fd23ce4454272769a2b9d2"
 [skills.research]
 repo = "mattpocock/skills"
 path = "skills/engineering/research"
-commit = "de544d8daf3a6da0c6e55fee8b0c136bef0b1b8e"
+commit = "8497ce434abe59d36dc159ef47d46b4f84912c4f"
 
 [skills.rust-skills]
 repo = "leonardomso/rust-skills"
 path = ""
-commit = "fd2a861ab0406a4ac536a55274d14ea6fd1ca9c9"
+commit = "0e94a9e517cb2539bfd30694f5d785f610c27374"
 # どちらもSKILL.mdへのシンボリックリンク
 exclude = ["AGENTS.md", "CLAUDE.md"]
 
@@ -250,17 +250,17 @@ commit = "9f54600a9446925935fd23ce4454272769a2b9d2"
 [skills.to-spec]
 repo = "mattpocock/skills"
 path = "skills/engineering/to-spec"
-commit = "de544d8daf3a6da0c6e55fee8b0c136bef0b1b8e"
+commit = "8497ce434abe59d36dc159ef47d46b4f84912c4f"
 
 [skills.to-tickets]
 repo = "mattpocock/skills"
 path = "skills/engineering/to-tickets"
-commit = "de544d8daf3a6da0c6e55fee8b0c136bef0b1b8e"
+commit = "8497ce434abe59d36dc159ef47d46b4f84912c4f"
 
 [skills.translate-book]
 repo = "deusyu/translate-book"
 path = ""
-commit = "1c531b49c688a7e8e601b176ce489790bcd10284"
+commit = "0625cee5f1ffd6f97915b69ebbb254779ca63e69"
 
 [skills.unslop]
 repo = "michael-denyer/pstack-claude"
@@ -270,42 +270,42 @@ commit = "9f54600a9446925935fd23ce4454272769a2b9d2"
 [skills.vercel-cli-with-tokens]
 repo = "vercel-labs/agent-skills"
 path = "skills/vercel-cli-with-tokens"
-commit = "5a37a6329fbad3666c3207392a6a7c0110e92efb"
+commit = "18e8440f8e9eebe072fe1617bf19af957e942a97"
 
 [skills.vercel-composition-patterns]
 repo = "vercel-labs/agent-skills"
 path = "skills/composition-patterns"
-commit = "5a37a6329fbad3666c3207392a6a7c0110e92efb"
+commit = "18e8440f8e9eebe072fe1617bf19af957e942a97"
 
 [skills.vercel-optimize]
 repo = "vercel-labs/agent-skills"
 path = "skills/vercel-optimize"
-commit = "5a37a6329fbad3666c3207392a6a7c0110e92efb"
+commit = "18e8440f8e9eebe072fe1617bf19af957e942a97"
 
 [skills.vercel-react-best-practices]
 repo = "vercel-labs/agent-skills"
 path = "skills/react-best-practices"
-commit = "5a37a6329fbad3666c3207392a6a7c0110e92efb"
+commit = "18e8440f8e9eebe072fe1617bf19af957e942a97"
 
 [skills.vercel-react-native-skills]
 repo = "vercel-labs/agent-skills"
 path = "skills/react-native-skills"
-commit = "5a37a6329fbad3666c3207392a6a7c0110e92efb"
+commit = "18e8440f8e9eebe072fe1617bf19af957e942a97"
 
 [skills.vercel-react-view-transitions]
 repo = "vercel-labs/agent-skills"
 path = "skills/react-view-transitions"
-commit = "5a37a6329fbad3666c3207392a6a7c0110e92efb"
+commit = "18e8440f8e9eebe072fe1617bf19af957e942a97"
 
 [skills.wayfinder]
 repo = "mattpocock/skills"
 path = "skills/engineering/wayfinder"
-commit = "de544d8daf3a6da0c6e55fee8b0c136bef0b1b8e"
+commit = "8497ce434abe59d36dc159ef47d46b4f84912c4f"
 
 [skills.web-design-guidelines]
 repo = "vercel-labs/agent-skills"
 path = "skills/web-design-guidelines"
-commit = "5a37a6329fbad3666c3207392a6a7c0110e92efb"
+commit = "18e8440f8e9eebe072fe1617bf19af957e942a97"
 
 [skills.why]
 repo = "michael-denyer/pstack-claude"
@@ -315,22 +315,22 @@ commit = "9f54600a9446925935fd23ce4454272769a2b9d2"
 [skills.wizard]
 repo = "mattpocock/skills"
 path = "skills/engineering/wizard"
-commit = "de544d8daf3a6da0c6e55fee8b0c136bef0b1b8e"
+commit = "8497ce434abe59d36dc159ef47d46b4f84912c4f"
 
 [skills.writing-for-agents]
 repo = "mattpocock/skills"
 path = "skills/productivity/writing-for-agents"
-commit = "de544d8daf3a6da0c6e55fee8b0c136bef0b1b8e"
+commit = "8497ce434abe59d36dc159ef47d46b4f84912c4f"
 
 [skills.writing-guidelines]
 repo = "vercel-labs/agent-skills"
 path = "skills/writing-guidelines"
-commit = "5a37a6329fbad3666c3207392a6a7c0110e92efb"
+commit = "18e8440f8e9eebe072fe1617bf19af957e942a97"
 
 [skills.yomiyasu]
 repo = "nanaism/yomiyasu"
 path = "skills/yomiyasu"
-commit = "c49d5f1bee91258e33e1febc3569c6c87be7669e"
+commit = "f0b626fd7f7a4d466e0f6c6abb31dcd282c1164b"
 
 # pstack採用スキルが../poteto-mode/references/*と../poteto-mode/playbooks/*を参照するため、SKILL.mdを置かずに参照ファイルだけ展開する
 [skill_assets.poteto-mode-playbooks]
