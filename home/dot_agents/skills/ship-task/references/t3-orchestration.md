@@ -6,7 +6,7 @@ T3 CodeのMCPツール(`orchestrator_capabilities`･`delegate_task`)が使え�
 
 スレッドの最初に`orchestrator_capabilities`を1回だけ呼び、`canRunChildTask: true`のプロバイダを確認する。確認できないプロバイダや無効(`Provider instance is disabled.`)なプロバイダは使わず、CLIコマンドへ無断フォールバックもしない。
 
-モデルIDは特定バージョンを固定せず、以下の**系統名パターン**の最新版を選ぶ。対象プロバイダに`omittedModels > 0`がある場合は、使う系統名で`orchestrator_capabilities(search: "<系統名>")`(例: `search: "astra"`)を引いて省略された最新版を取りこぼさないこと。
+モデルIDは特定バージョンを固定せず、以下の**系統名パターン**の最新版を選ぶ。対象プロバイダに`omittedModels > 0`がある場合は、使う系統名で`orchestrator_capabilities(search: "<系統名>")`(例: `search: "astra"`)を引いて省略された最新版を取りこぼさないこと。各系統の得意領域･コスト/速度帯･思考強度の既定値と、調査･バグ特定･UI･文書推敲･軽量処理を含むタスク別ルーティングは`references/models.md`を参照する。
 
 | 環境パターン | 判定条件 | 親オーケストレーター | 実装担当(Track B) | 独立レビュー･上流批判 |
 |---|---|---|---|---|

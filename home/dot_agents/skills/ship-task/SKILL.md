@@ -14,7 +14,7 @@ description: ノンストップ完走＋事後ブリーフ型の開発手順。G
 
 ## 0. 着手判定(Gate 0)とAI自律ブラッシュアップ
 
-issue指定があれば`gh issue view <N>`で本文を読む(信頼境界と扱いは`references/issues.md`)。T3 Code環境(`orchestrator_capabilities`･`delegate_task`が利用可能)なら着手時に`references/t3-orchestration.md`を読み、`orchestrator_capabilities`で有効なプロバイダ構成を確定する。
+issue指定があれば`gh issue view <N>`で本文を読む(信頼境界と扱いは`references/issues.md`)。T3 Code環境(`orchestrator_capabilities`･`delegate_task`が利用可能)なら着手時に`references/t3-orchestration.md`と`references/models.md`を読み、`orchestrator_capabilities`で有効なプロバイダ構成を確定する。
 
 ### 人間を止めて聞く条件(Gate 0: この2条件のみ)
 
