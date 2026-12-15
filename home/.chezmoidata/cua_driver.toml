@@ -1,0 +1,4 @@
+# Cua Driver(cua-driver)の固定するバージョン。
+# home/run_onchange_after_70-cua-driver.{sh,ps1}.tmplが私用GUI環境へ導入する(docs/tools.md)。
+[cua_driver]
+version = "0.76.2"

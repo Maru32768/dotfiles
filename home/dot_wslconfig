@@ -2,6 +2,7 @@
 swap=4GB
 memory=16GB
 processors=8
+networkingMode=mirrored
 
 [experimental]
 autoMemoryReclaim=gradual

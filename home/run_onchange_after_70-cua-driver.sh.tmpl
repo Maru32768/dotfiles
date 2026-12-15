@@ -1,0 +1,28 @@
+#!/bin/bash
+# Cua Driver(cua-driver)を指定バージョンで私用GUI環境(macOS･Linux desktop)へ導入する。
+# バージョンが変わったら再実行される:
+# version: {{ .cua_driver.version }}
+set -euo pipefail
+
+version={{ .cua_driver.version | quote }}
+cua_bin="$HOME/.local/bin/cua-driver"
+current=""
+if [ -x "$cua_bin" ]; then
+  current="$("$cua_bin" --version 2>/dev/null | awk '{print $2}' | sed 's/^v//' || true)"
+elif command -v cua-driver >/dev/null 2>&1; then
+  cua_bin="$(command -v cua-driver)"
+  current="$("$cua_bin" --version 2>/dev/null | awk '{print $2}' | sed 's/^v//' || true)"
+fi
+if [ "$current" != "$version" ]; then
+  installer="$(curl -fsSL https://cua.ai/driver/install.sh)"
+  CUA_DRIVER_RS_VERSION="$version" \
+    CUA_DRIVER_NO_MODIFY_PATH=1 \
+    CUA_DRIVER_NO_CONNECT=1 \
+    CUA_DRIVER_NO_TEST=1 \
+    /bin/bash -c "$installer"
+fi
+if [ -x "$HOME/.local/bin/cua-driver" ]; then
+  "$HOME/.local/bin/cua-driver" telemetry disable >/dev/null 2>&1 || true
+elif command -v cua-driver >/dev/null 2>&1; then
+  cua-driver telemetry disable >/dev/null 2>&1 || true
+fi

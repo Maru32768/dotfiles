@@ -127,6 +127,12 @@ else
   fail "T3 Code のバージョン指定が不正 (home/.chezmoidata/t3code.toml)"
 fi
 
+if grep -qxE 'version = "[0-9]+\.[0-9]+\.[0-9]+"' home/.chezmoidata/cua_driver.toml; then
+  pass "Cua Driverのバージョン指定"
+else
+  fail "Cua Driverのバージョン指定が不正(home/.chezmoidata/cua_driver.toml)"
+fi
+
 # skill_sourcesに登録したrepoは、所属するskills.*とskill_assets.*のcommitを1つに揃える
 source_commit_errors="$(
   awk '

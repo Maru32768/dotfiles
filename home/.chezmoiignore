@@ -14,6 +14,7 @@
 50-gh-extensions.sh
 60-t3-code.sh
 65-t3-antigravity-hooks.sh
+70-cua-driver.sh
 .local/bin/op-run
 {{ else }}
 .wslconfig
@@ -33,6 +34,7 @@ OneDrive/**
 50-gh-extensions.ps1
 60-t3-code.ps1
 65-t3-antigravity-hooks.ps1
+70-cua-driver.ps1
 {{ end }}
 {{ if has (get . "host" | default "") (list "desktop" "mac") }}
 # WSLg のための設定。desktop のセッションは自分で DISPLAY を systemd に渡し、mac は systemd を使わない
@@ -56,6 +58,9 @@ OneDrive/**
 .config/systemd
 .config/systemd/**
 {{ end }}
+{{ if eq (get . "host" | default "") "wsl" }}
+70-cua-driver.sh
+{{ end }}
 {{ if not (get . "work" | default false) }}
 .claude/rules/pr.md
 {{ else }}
@@ -71,6 +76,8 @@ OneDrive/**
 60-t3-code.ps1
 65-t3-antigravity-hooks.sh
 65-t3-antigravity-hooks.ps1
+70-cua-driver.sh
+70-cua-driver.ps1
 {{ end }}
 {{ if eq .profile "agent" }}
 .ssh
@@ -108,4 +115,5 @@ OneDrive/**
 50-gh-extensions.sh
 60-t3-code.sh
 65-t3-antigravity-hooks.sh
+70-cua-driver.sh
 {{ end }}

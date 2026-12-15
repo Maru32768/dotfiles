@@ -289,8 +289,9 @@ default-cache-ttl 86400
 max-cache-ttl 259200
 default-cache-ttl-ssh 86400
 max-cache-ttl-ssh 259200'
+check "windows-main: .wslconfigにnetworkingMode=mirroredがある" 'grep -qx "networkingMode=mirrored" "$work/windows-main/home/.wslconfig"'
 check "windows-main: .vimrc が VS Code 用" 'cmp -s "$work/windows-main/home/.vimrc" "$root/home/.vimrc-files/vscode.vimrc"'
-equals "windows-main: 実行するスクリプト" "$(scripts_of windows-main)" "10-mise-install.ps1 20-build-hooks.ps1 25-build-jigu.ps1 50-gh-extensions.ps1 60-t3-code.ps1 65-t3-antigravity-hooks.ps1"
+equals "windows-main: 実行するスクリプト" "$(scripts_of windows-main)" "10-mise-install.ps1 20-build-hooks.ps1 25-build-jigu.ps1 50-gh-extensions.ps1 60-t3-code.ps1 65-t3-antigravity-hooks.ps1 70-cua-driver.ps1"
 
 # --- WSL ではない PC (desktop) ---
 data_of() { cm "$1" data --format json | jq -r "$2"; }
@@ -305,7 +306,7 @@ blocked "linux-main と windows-main と darwin-main: PLaMo のサービスが�
 llama_service="$(grep -oE 'llama\.cpp\[[^]]*\]@b[0-9]+' "$root"/home/dot_config/systemd/user/plamo-server.service | grep -oE 'b[0-9]+$')"
 llama_mise="$(sed -n 's/^"github:ggml-org\/llama.cpp" = { version = "\(b[0-9]*\)".*/\1/p' "$root"/home/dot_config/mise/config.toml)"
 equals "llama.cpp の版は、サービスと mise の設定で揃っている" "$llama_service" "${llama_mise:-(読み取れない)}"
-equals "linux-desktop: 実行するスクリプトは linux-main と同じ" "$(scripts_of linux-desktop)" "$(scripts_of linux-main)"
+equals "linux-desktop: 実行するスクリプトはlinux-mainに70-cua-driver.shを足したもの" "$(scripts_of linux-desktop)" "$(scripts_of linux-main) 70-cua-driver.sh"
 check "linux-main: Windows 側の mise の設定を読まない" 'grep -q MISE_IGNORED_CONFIG_PATHS "$work/linux-main/home/.bash_profile"'
 blocked "linux-desktop: /mnt/c を前提にしない" 'grep -q MISE_IGNORED_CONFIG_PATHS "$work/linux-desktop/home/.bash_profile"'
 check "linux-desktop: コミット署名が有効" 'grep -q "gpgsign = true" "$work/linux-desktop/home/.gitconfig"'
@@ -375,6 +376,7 @@ fi
 DOTFILES_SIGNING_KEY=1111222233334444 init_of darwin-work >/dev/null 2>&1
 check "darwin-work: 環境変数なしで init し直せる" 'init_of darwin-work'
 equals "darwin-work: 環境変数なしで init し直しても鍵、host、work が残る" "$(data_of darwin-work '.signingKey + " " + .host + " " + (.work | tojson)')" "1111222233334444 mac true"
+equals "darwin-work: T3 Code･Cua Driver系スクリプトを実行しない" "$(scripts_of darwin-work)" "10-mise-install.sh 20-build-hooks.sh 25-build-jigu.sh 30-vim-plugins.sh 40-claude-code.sh 50-gh-extensions.sh"
 DOTFILES_WORK=0 init_of darwin-work >/dev/null 2>&1
 equals "darwin-work: DOTFILES_WORK=0 で work が false に戻る" "$(data_of darwin-work '.work | tojson')" false
 mkdir -p "$work/darwin-bad/home" "$work/darwin-bad/fakehome"
@@ -395,7 +397,6 @@ equals "linux-main / windows-main / darwin-main: scopeはpersonal" "$(cat "$work
 equals "darwin-work: scopeはwork" "$(cat "$work/darwin-work/home/.config/dotfiles/scope")" "work"
 blocked "darwin-work: knowledge-captureとfrontier-watchを.agents/skillsに置かない" '[ -e "$work/darwin-work/home/.agents/skills/knowledge-capture" ] || [ -e "$work/darwin-work/home/.agents/skills/frontier-watch" ]'
 blocked "darwin-work: knowledge-captureとfrontier-watchを.claude/skillsに置かない" '[ -e "$work/darwin-work/home/.claude/skills/knowledge-capture" ] || [ -e "$work/darwin-work/home/.claude/skills/frontier-watch" ]'
-equals "darwin-work: T3 Code系スクリプトを実行しない" "$(scripts_of darwin-work)" "10-mise-install.sh 20-build-hooks.sh 25-build-jigu.sh 30-vim-plugins.sh 40-claude-code.sh 50-gh-extensions.sh"
 check "linux-main: 私用ではknowledge-captureとfrontier-watchを置く" '[ -f "$work/linux-main/home/.agents/skills/knowledge-capture/SKILL.md" ] && [ -f "$work/linux-main/home/.agents/skills/frontier-watch/SKILL.md" ]'
 for entry in linux-work-wsl:wsl linux-work-desktop:desktop windows-work:; do
   name="${entry%%:*}"

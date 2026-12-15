@@ -1,0 +1,46 @@
+# Installs the pinned Cua Driver (cua-driver) binary on private Windows hosts.
+# Runs again when the version changes:
+# version: {{ .cua_driver.version }}
+$ErrorActionPreference = 'Stop'
+
+$version = {{ .cua_driver.version | quote }}
+$cuaExe = Join-Path $env:LOCALAPPDATA 'Programs\Cua\cua-driver\bin\cua-driver.exe'
+$current = ''
+if (Test-Path -LiteralPath $cuaExe) {
+    $out = (& $cuaExe --version 2>$null | Out-String).Trim()
+    if ($out -match '(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)') {
+        $current = $Matches[1]
+    }
+}
+if ($current -ne $version) {
+    $prevVersion = $env:CUA_DRIVER_RS_VERSION
+    $prevNoConnect = $env:CUA_DRIVER_NO_CONNECT
+    $prevNoTest = $env:CUA_DRIVER_NO_TEST
+    $env:CUA_DRIVER_RS_VERSION = $version
+    $env:CUA_DRIVER_NO_CONNECT = '1'
+    $env:CUA_DRIVER_NO_TEST = '1'
+    try {
+        Invoke-RestMethod -Uri 'https://cua.ai/driver/install.ps1' | Invoke-Expression
+    } finally {
+        if ($null -eq $prevVersion) {
+            Remove-Item Env:CUA_DRIVER_RS_VERSION -ErrorAction SilentlyContinue
+        } else {
+            $env:CUA_DRIVER_RS_VERSION = $prevVersion
+        }
+        if ($null -eq $prevNoConnect) {
+            Remove-Item Env:CUA_DRIVER_NO_CONNECT -ErrorAction SilentlyContinue
+        } else {
+            $env:CUA_DRIVER_NO_CONNECT = $prevNoConnect
+        }
+        if ($null -eq $prevNoTest) {
+            Remove-Item Env:CUA_DRIVER_NO_TEST -ErrorAction SilentlyContinue
+        } else {
+            $env:CUA_DRIVER_NO_TEST = $prevNoTest
+        }
+    }
+}
+if (Test-Path -LiteralPath $cuaExe) {
+    & $cuaExe telemetry disable | Out-Null
+    $global:LASTEXITCODE = 0
+}
+exit 0

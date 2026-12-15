@@ -135,6 +135,15 @@ if (-not $isWork) {
             $out -match "v?$([regex]::Escape($t3Pinned))$"
         }
     }
+    $cuaToml = Get-Content -Raw (Join-Path $HOME 'dotfiles\home\.chezmoidata\cua_driver.toml')
+    if ($cuaToml -match 'version = "([^"]+)"') {
+        $cuaPinned = $Matches[1]
+        Check "Cua Driver ($cuaPinned)" {
+            $cuaExe = Join-Path $env:LOCALAPPDATA 'Programs\Cua\cua-driver\bin\cua-driver.exe'
+            $out = (& $cuaExe --version 2>$null | Out-String).Trim()
+            $out -match "v?$([regex]::Escape($cuaPinned))$"
+        }
+    }
 }
 
 function Invoke-Hook([string]$Json) {

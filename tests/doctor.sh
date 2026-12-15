@@ -138,6 +138,10 @@ check "Claude Code" 'claude --version'
 if [ "$work_pc" != true ]; then
   t3_pinned="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$HOME/dotfiles/home/.chezmoidata/t3code.toml")"
   check "T3 Code ($t3_pinned)" '[ "$(t3 --version 2>/dev/null | awk "{print \$2}" | sed "s/^v//")" = "$t3_pinned" ]'
+  if [ "$host" = desktop ] || [ "$host" = mac ]; then
+    cua_pinned="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$HOME/dotfiles/home/.chezmoidata/cua_driver.toml")"
+    check "Cua Driver ($cua_pinned)" '[ "$(cua-driver --version 2>/dev/null | awk "{print \$2}" | sed "s/^v//")" = "$cua_pinned" ]'
+  fi
 fi
 [ "$host" = mac ] || check "サンドボックスの依存" 'command -v bwrap && command -v socat'
 
