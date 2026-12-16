@@ -38,6 +38,11 @@ if ($LASTEXITCODE -ne 0) { throw 'could not build the fake wsl.exe' }
 $env:PATH = "$work;$env:PATH"
 $env:ANTHROPIC_API_KEY = 'dummy'
 $env:WSLENV = $null
+# -Subscription reads the stored token from here
+$env:LOCALAPPDATA = $work
+New-Item -ItemType Directory -Force -Path (Join-Path $work 'dotfiles-lab') | Out-Null
+ConvertTo-SecureString 'dummy-token' -AsPlainText -Force | ConvertFrom-SecureString |
+    Set-Content -LiteralPath (Join-Path $work 'dotfiles-lab\claude-oauth-token.dpapi')
 
 function Invoke-Run([string]$Shell, [string[]]$Arguments, [string]$Exit = '') {
     $env:FAKE_WSL_EXIT = $Exit
@@ -57,6 +62,8 @@ try {
         $r = Invoke-Run $shell @()
         Check "${shell}: the default path is ~/work, interactive, with stdin passed on" ((($r.Args -join '|') -eq ($call -f '~/work')) -and $r.Out -match 'STDIN_LEN=[1-9]') $r
         Check "${shell}: the key goes to wsl.exe through WSLENV" ($r.Out -match 'WSLENV=\[ANTHROPIC_API_KEY/u\]') $r
+        $r = Invoke-Run $shell @('-Subscription')
+        Check "${shell}: -Subscription passes the stored token and not the key" ($r.Code -eq 0 -and $r.Out -match 'WSLENV=\[CLAUDE_CODE_OAUTH_TOKEN/u\]') $r
         $r = Invoke-Run $shell @('-Path', 'work/run')
         Check "${shell}: a relative path is taken from the home" (($r.Args -join '|') -eq ($call -f '~/work/run')) $r
         $r = Invoke-Run $shell @('-Path', '/home/research/x')

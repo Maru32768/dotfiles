@@ -9,7 +9,7 @@ Claude に Web (`WebSearch`、`WebFetch`) を読ませて、公開されてい�
 | Web のツール | `WebFetch` と `WebSearch` を拒否する | 許可する (`permissions.allow` に入れるので、確認なしで動く) |
 | Bash の通信先 | `allowedDomains` の宛先だけ | なし |
 | Bash の書き込み先 | 作業ディレクトリと `~/.npm`、`~/go/pkg` | 作業ディレクトリだけ |
-| 資格情報 | 保存したトークン (`CLAUDE_CODE_OAUTH_TOKEN`) | 呼び出し元が渡す API キー (`ANTHROPIC_API_KEY`) |
+| 資格情報 | 保存したトークン (`CLAUDE_CODE_OAUTH_TOKEN`) | 呼び出し元が渡す API キー (`ANTHROPIC_API_KEY`)。`-Subscription`なら保存したトークン |
 | ユーザー | `agent` (uid 2000) | `research` (uid 2100) |
 | LAN とメタデータの宛先 | サンドボックスの外からは届く | uid で絞ったファイアウォールで拒否する |
 | ファイル | `provision/agent/` | `provision/research/` (管理設定、起動の `research-claude.sh`、ファイアウォールの `firewall.sh`、起動時の `boot.sh`) |
@@ -34,7 +34,9 @@ op-run research -- powershell -ExecutionPolicy Bypass -File lab\lab.ps1 run rese
 powershell -ExecutionPolicy Bypass -File lab\lab.ps1 rm research-foo
 ```
 
-`run` は `ANTHROPIC_API_KEY` がなければ失敗する。`new` と `verify` の検査は、agent と同じく `lab.ps1 token` で保存したトークンを使って Claude を動かすので、API の料金はかからない。
+`run`に`-Subscription`を付けると、APIキーの代わりに`lab.ps1 token`で保存したトークンで動き、プランの枠を使う(`op-run`は要らない)。このトークンは有効期限が1年で、失効の方法が公式文書に書かれておらず、利用額の上限も掛けられない(`docs/agent.md`)。持ち出されたときの被害はAPIキーより大きいので、分かって選ぶときだけ付ける。
+
+`run` は、`-Subscription`がないとき、`ANTHROPIC_API_KEY` がなければ失敗する。`new` と `verify` の検査は、agent と同じく `lab.ps1 token` で保存したトークンを使って Claude を動かすので、API の料金はかからない。
 
 ## API キー
 
@@ -44,7 +46,7 @@ powershell -ExecutionPolicy Bypass -File lab\lab.ps1 rm research-foo
 - インスタンスの中では、キーは Claude 本体の環境変数にだけある。`sandbox.credentials.envVars` で Bash から隠す。
 - ConsoleのPromotional creditsは使える製品が決まっていて、対話のClaude Codeを含まないことがある。購入したクレジットが0で、「Applies to」がClaude Codeを含まないPromotional creditsしかない組織では、対話の`run`は`Credit balance too low`で失敗し、`-Prompt`を付けた`run`は動いた(2026-11、Claude Code 2.1.318)。使える製品はConsoleのBillingで確かめる。
 
-`research-claude` は、`ANTHROPIC_API_KEY` と `CLAUDE_CODE_OAUTH_TOKEN` のどちらか 1 つだけを受け付ける。どちらもないとき、両方あるときは起動しない。トークンは `lab.ps1 verify` の検査で使う。起動前の `verify-isolation.sh` は `ANTHROPIC_` で始まる環境変数を漏れとみなすので、その検査にだけ `ANTHROPIC_API_KEY` を渡さない。
+`research-claude` は、`ANTHROPIC_API_KEY` と `CLAUDE_CODE_OAUTH_TOKEN` のどちらか 1 つだけを受け付ける。どちらもないとき、両方あるときは起動しない。トークンは `lab.ps1 verify` の検査と `run -Subscription` で使う。起動前の `verify-isolation.sh` は `ANTHROPIC_` で始まる環境変数を漏れとみなすので、その検査にだけ `ANTHROPIC_API_KEY` を渡さない。
 
 ## ファイルの受け渡し
 

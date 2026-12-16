@@ -12,6 +12,8 @@
 #                                   -Prompt runs claude -p instead of an interactive Claude)
 #   op-run <vault> -- powershell -ExecutionPolicy Bypass -File lab\lab.ps1 run research-foo -Path work/run
 #                                  (research runs on ANTHROPIC_API_KEY from the caller)
+#   lab.ps1 run research-foo -Subscription ...
+#                                  (runs on the stored token, so it uses the plan's limits)
 #   lab.ps1 verify agent-foo
 #   lab.ps1 rm agent-foo           (only agent-*, research-* and restore-test*)
 #   lab.ps1 restore-test           (builds every profile, checks them, removes them)
@@ -27,7 +29,8 @@ param(
     [string]$Branch = '',
     [string]$Path = '~/work',
     [string]$Prompt = '',
-    [switch]$NoClaude
+    [switch]$NoClaude,
+    [switch]$Subscription
 )
 
 $ErrorActionPreference = 'Stop'
@@ -273,7 +276,8 @@ if ($Command -eq 'run') {
     if ($Prompt -match '"|\\$') {
         throw '-Prompt cannot contain a double quote or end with a backslash'
     }
-    & $labProfile.RunWith {
+    $runWith = if ($Subscription) { 'Invoke-WithToken' } else { $labProfile.RunWith }
+    & $runWith {
         # "$Path" and "$Prompt": PowerShell 7 also expands a leading ~ in a bare variable passed to an exe
         if ($Prompt) {
             # An empty stdin, so claude -p does not wait for piped input
