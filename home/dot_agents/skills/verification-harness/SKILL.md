@@ -1,6 +1,6 @@
 ---
 name: verification-harness
-description: 変更対象の性質に合う自動検証ハーネスを組み、Redで検出力を確かめる。純粋変換･パーサ、リファクタや移植、認可･テナント境界、DB移行、外部API連携、並行処理、UI/CLI動線の変更と、テストが欠陥を捕まえるかの強度監査で使う。
+description: 変更対象の性質に合う自動検証ハーネスを組み、Redで検出力を確かめる。純粋変換･パーサ、入力･ジェスチャー･イベント順序の状態機械、リファクタや移植、認可･テナント境界、DB移行、外部API連携、並行処理、UI/CLI動線の変更と、テストが欠陥を捕まえるかの強度監査で使う。
 ---
 
 # 性質別の検証ハーネス
@@ -14,7 +14,7 @@ description: 変更対象の性質に合う自動検証ハーネスを組み、R
 | 変更対象の性質 | 読むファイル | 組むハーネスの核 |
 |---|---|---|
 | 純粋な変換･パーサ･シリアライザ･集約 | `references/pbt-and-stateful.md` | ステートレスPBT(往復･冪等･保存量･可換性･完全性) |
-| 内部状態を持つキャッシュ･引当･セッション | `references/pbt-and-stateful.md` | Stateful PBT(コマンド列と抽象モデルの照合) |
+| 内部状態を持つキャッシュ･引当･セッション、入力･ジェスチャー･イベント順序の状態機械 | `references/pbt-and-stateful.md` | Stateful PBT･描画から切り離したTier 0イベント列テスト(中断/`cancel`･`blur`･部分解放･遅延コールバック到着順と抽象モデルの照合) |
 | リファクタ･高速化･移植･レガシー改修 | `references/differential-and-fuzzing.md` | 参照モデルや旧版とのDifferential、Characterization |
 | 参照実装の無い検索･計算 | `references/differential-and-fuzzing.md` | 非退化条件つきのMetamorphic |
 | 構造化入力を受ける公開境界 | `references/differential-and-fuzzing.md` | 構造･意味認識Fuzzingと回帰コーパス |

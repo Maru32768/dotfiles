@@ -23,6 +23,7 @@ T3 CodeのMCPツール(`orchestrator_capabilities`･`delegate_task`)が使え�
   1. 再現または静的根拠のある`Must`/`Should`欠陥(仕様から説明できない既存テスト変更･期待値緩和を含む)
   2. 仕様に明記が無くコード側で決めた独自判断･境界挙動(最大3件、`file:line`付き)
   3. 構造･命名･重複解消のプチリファクタ候補(最大2〜3件、自動適用禁止)
+- **並列`delegate_task`の完了待機**: T3 Codeの`delegate_task`はT3ホスト側で継続し、Antigravity ACPのターン再起動通知(`subagents and background tasks have been stopped`)では停止しない。複数並列で委譲したうち一部が先に完了してスレッドが再開したときは、残りの実行中タスクに`task_status`ポーリングや再委譲を行わず、そのままターンを終えて残りの完了通知を待つ。
 - **小修正と`Delta Fix`は親が直接直す**: レビューで見つかった数行の明確な修正や、完了ブリーフ後の利用者からの修正指示(`Delta Fix`)は新しい実装`delegate_task`や自動LLM再レビューを起こさず、親が直接直して追記コミット→`jigu gate`で検証する。
 - **Claude委譲時の`ponytail`打ち消し**: T3 Codeの`delegate_task`で起動するClaude子スレッドは独立セッションのため、`PONYTAIL_SUBAGENT_MATCHER`の制限外で`ponytail`が有効になる。実装委譲(`role: "implementation"`)には意図どおり効くが、**設計批判･読取専用レビューでClaudeへ委譲するときは、タスク指示の冒頭に｢設計批判/読取専用レビュー工程のため`ponytail`の簡略化バイアスを適用せず、仕様･境界･不変条件を網羅的に検討せよ｣と明記する**。
 - **PR･CI操作**: T3 Codeの`pull_request_*`･`ci_logs`･`ci_rerun`ツールが使えるときは`gh`の代わりにそちらを使う。PRを作った･引き継いだときは`link_pull_request`で紐づける(`pull_request_create`は自動紐づけ)。通常は`after-pr.md`のとおり見張らず、利用者から監視やマージ待機を明示されたときだけ`watch_pull_request`を使う。
