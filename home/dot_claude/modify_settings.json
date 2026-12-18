@@ -4,7 +4,5 @@
 {{- if .chezmoi.stdin -}}
 {{-   $current = fromJson .chezmoi.stdin -}}
 {{- end -}}
-{{- $shared := include ".claude-settings.json" | fromJson -}}
-{{- /* review-loop の台帳の置き場。絶対パスにする理由は docs/claude.md */ -}}
-{{- $shared = mergeOverwrite $shared (dict "permissions" (dict "additionalDirectories" (list (printf "%s/.local/state/review-loop" .chezmoi.homeDir)))) -}}
+{{- $shared := includeTemplate "claude-shared-settings.json.tmpl" . | fromJson -}}
 {{ mergeOverwrite $current $shared | toPrettyJson "  " }}

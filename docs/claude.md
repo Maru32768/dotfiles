@@ -5,7 +5,11 @@ Windows と WSL で同じ設定を使うため、共通部分を chezmoi で管�
 | ファイル | 内容 |
 |---|---|
 | `home/.claude-settings.json` | 共通の設定 (プラグイン、マーケットプレイス、フックなど) |
+| `home/.chezmoitemplates/claude-shared-settings.json.tmpl` | `home/.claude-settings.json`に`review-loop`台帳の`additionalDirectories`を合成する共通テンプレート |
 | `home/dot_claude/modify_settings.json` | 共通の設定を `settings.json` へマージする (chezmoi のテンプレートなので両 OS で動く)。review-loopが台帳を置くディレクトリへの許可も足す(「review-loopの台帳の置き場」) |
+| `home/dot_config/dotfiles/claude-shared-settings.json.tmpl` | 追加プロファイル同期用の共通設定JSON(`~/.config/dotfiles/claude-shared-settings.json`、非Windows･`agent`以外) |
+| `home/dot_local/bin/executable_sync-claude-profiles` | `~/.claude-profiles/<名前>/`配下の追加プロファイルへ正本の4項目を同期するコマンド(`--dry-run`対応) |
+| `home/run_after_80-claude-profiles.sh` | `chezmoi apply`の最後に`sync-claude-profiles`を実行する(プロファイルが無ければ何もしない) |
 | `home/.agent-instructions.md` | Claude Code(`~/.claude/CLAUDE.md`)、Codex(`~/.codex/AGENTS.md`)、Antigravity(`~/.gemini/AGENTS.md`と`~/.gemini/config/AGENTS.md`)で共有するユーザー全体の指示の正本。dotfilesでの設定管理、日本語の表記、タスクの進め方、コードコメント、コミットとレビューの決まり、技術的な知見の記録を提案する決まりを書く。`agent`には置かない |
 | `home/dot_claude/CLAUDE.md.tmpl` | `home/.agent-instructions.md`を展開し、末尾に`@~/.claude/pstack-models.md`を足す |
 | `home/dot_claude/rules/` | 環境で変わる指示(「環境で変わる指示」)。`agent`には置かない |
@@ -200,3 +204,34 @@ cd home/.hooks-src/block-signing-bypass && go test ./...
 `home/.hooks-src/ensure-command-timeout/`は、Antigravityの`run_command`に対する`PreToolUse`フック。バイナリは`~/.agents/hooks/ensure-command-timeout`(Windowsは`.exe`)に置き、`home/dot_gemini/config/hooks.json.tmpl`とT3 Codeプロファイル同期(`home/run_onchange_after_65-t3-antigravity-hooks.*`)で登録する。
 
 `IsDaemon`が`true`ではなく、`NotificationTimeoutSeconds`が未指定または0以下の呼び出しに、`overwrite`で既定値(180秒)を補完して返す。バックグラウンド実行になったコマンドが子プロセスのパイプ残存などで終了しないときに、無期限待機になるのを防ぐ。テストは`cd home/.hooks-src/ensure-command-timeout && go test ./...`で動かす。
+
+## 複数アカウント(`CLAUDE_CONFIG_DIR`)
+
+T3 Codeなどで複数のClaudeアカウントを使い分けるとき、追加の`CLAUDE_CONFIG_DIR`を`~/.claude-profiles/<名前>`配下に置くと、`chezmoi apply`(または`sync-claude-profiles`の単独実行)で正本(`~/.claude`)の共通資産を実ファイルとして同期できる(macOS･Linuxの`main`環境が対象。`~/.claude-profiles`が無ければ何もしない)。公開リポジトリにアカウント名や個数を書かずに管理できる。
+
+同期するのは次の4項目だけ。これ以外のファイル･ディレクトリ(認証情報、`.claude.json`、`projects/`、`plugins/`等)は触らず、アカウントごとに分離する。
+
+| 同期対象 | 扱い |
+|---|---|
+| `CLAUDE.md` | 正本(`~/.claude/CLAUDE.md`)と差分があればatomicに置換 |
+| `rules/` | 正本(`~/.claude/rules/`)と完全ミラー(ドット始まりは対象外) |
+| `skills/` | 正本(`~/.claude/skills/`)と完全ミラー(ドット始まりと`synced`は対象外) |
+| `settings.json` | `~/.config/dotfiles/claude-shared-settings.json`の共通キーを既存JSONへ再帰マージ(`modify_settings.json`と同じ規則。環境固有の`model`や`permissions.allow`は残る) |
+
+- 同期する4項目は正本の写しであり、プロファイル側で直接編集･追加した`rules/`や`skills/`は次の同期で上書き･削除される。退避用ディレクトリは`.`で始まる名前にすれば対象外になる。
+- 事前確認は`sync-claude-profiles --dry-run`を使う。
+- 既存`settings.json`が壊れたJSONや空ファイルのとき、または正本･同期先にシンボリックリンクが混入しているときは、そのプロファイルの書き込みを中止してエラーを返す。
+- `work = true`の端末で正本に除外スキル(`knowledge-capture`･`frontier-watch`)が残っているときは、流出を防ぐため同期を拒否する。
+
+### 新しいプロファイルの追加手順
+
+```bash
+mkdir -p ~/.claude-profiles/<名前>
+sync-claude-profiles --dry-run   # 予定を確認
+chezmoi apply                    # または sync-claude-profiles
+CLAUDE_CONFIG_DIR="$HOME/.claude-profiles/<名前>" claude
+```
+
+- **初回は対話で1回起動する:** 非対話起動(`claude -p`相当)だけではマーケットプレイスやプラグインが取り込まれないため、作成直後に上のように対話起動してログインとプラグイン導入を済ませる。プラグインの更新(`claude plugin update`)や削除もプロファイルごとに行う。
+- **macOS Keychainのパス一致:** macOS版Claude Codeは`CLAUDE_CONFIG_DIR`の文字列ごとにKeychainエントリを分ける。正本は`CLAUDE_CONFIG_DIR`を未設定のまま使い、追加プロファイルは初回ログイン時とクライアント(T3 Code等)設定の双方で、末尾`/`無しの展開済み絶対パス(`/Users/<user>/.claude-profiles/<名前>`)を完全に揃える。
+- **使用量の記録(`usage-log`):** `usage-log collect`は既定で`~/.claude/projects`のみを集計するため、追加プロファイル側のセッション使用量は自動集計されない。

@@ -1,0 +1,396 @@
+#!/bin/bash
+# 正本(~/.claude)の共通資産を~/.claude-profiles/<name>/配下の追加プロファイルへ同期する。
+# 同期対象はCLAUDE.md･rules/･skills/(ドット始まりとsynced除外)･settings.jsonの共通キーのみ。
+# 認証情報･.claude.json･projects/･plugins/などアカウント固有の状態は触らない。
+set -euo pipefail
+shopt -s nullglob
+
+dry_run=false
+usage() {
+  cat <<'EOF'
+使い方: sync-claude-profiles [--dry-run]
+
+~/.claude-profiles/<name>/配下の実ディレクトリへ、正本(~/.claude)の
+CLAUDE.md･rules/･skills/(ドット始まりとsynced除外)･settings.jsonの共通設定を同期する。
+EOF
+}
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --dry-run | -n) dry_run=true; shift ;;
+    -h | --help) usage; exit 0 ;;
+    *) printf 'sync-claude-profiles: 不明な引数: %s\n' "$1" >&2; exit 2 ;;
+  esac
+done
+
+src_root="$HOME/.claude"
+profiles_root="$HOME/.claude-profiles"
+shared_file="$HOME/.config/dotfiles/claude-shared-settings.json"
+scope_file="$HOME/.config/dotfiles/scope"
+
+if [ ! -e "$profiles_root" ] && [ ! -L "$profiles_root" ]; then
+  exit 0
+fi
+if [ -L "$profiles_root" ] || [ ! -d "$profiles_root" ]; then
+  printf 'sync-claude-profiles: %sは実ディレクトリである必要があります\n' "$profiles_root" >&2
+  exit 1
+fi
+
+has_profile_entry=false
+for entry in "$profiles_root"/*; do
+  if [ -e "$entry" ] || [ -L "$entry" ]; then
+    has_profile_entry=true
+    break
+  fi
+done
+if ! "$has_profile_entry"; then
+  exit 0
+fi
+
+resolve_jq() {
+  local cand
+  for cand in jq /usr/bin/jq /opt/homebrew/bin/jq; do
+    if "$cand" --version >/dev/null 2>&1; then
+      printf '%s\n' "$cand"
+      return 0
+    fi
+  done
+  return 1
+}
+
+jq_bin="$(resolve_jq)" || {
+  printf 'sync-claude-profiles: 実行できるjqが見つかりません\n' >&2
+  exit 1
+}
+
+has_symlink_inside() {
+  local target="$1"
+  [ -n "$(find "$target" -type l -print 2>/dev/null | head -n 1)" ]
+}
+
+is_excluded_name() {
+  local mode="$1" name="$2"
+  case "$name" in
+    .*) return 0 ;;
+  esac
+  if [ "$mode" = skills ] && [ "$name" = synced ]; then
+    return 0
+  fi
+  return 1
+}
+
+validate_source() {
+  if [ -L "$src_root" ] || [ ! -d "$src_root" ]; then
+    printf 'sync-claude-profiles: 正本%sが実ディレクトリではありません\n' "$src_root" >&2
+    return 1
+  fi
+  local req
+  for req in "$src_root/CLAUDE.md" "$src_root/rules/pstack.md" "$src_root/skills/usage-cap/SKILL.md"; do
+    if [ -L "$req" ] || [ ! -f "$req" ]; then
+      printf 'sync-claude-profiles: 正本の必須ファイルが見つかりません: %s\n' "$req" >&2
+      return 1
+    fi
+  done
+  local subdir
+  for subdir in rules skills; do
+    if [ -L "$src_root/$subdir" ] || [ ! -d "$src_root/$subdir" ]; then
+      printf 'sync-claude-profiles: 正本%s/%sが実ディレクトリではありません\n' "$src_root" "$subdir" >&2
+      return 1
+    fi
+  done
+  if [ -L "$shared_file" ] || [ ! -f "$shared_file" ]; then
+    printf 'sync-claude-profiles: 共通設定ファイルが見つかりません: %s\n' "$shared_file" >&2
+    return 1
+  fi
+  if ! "$jq_bin" -e -n '[inputs] | length == 1 and (.[0] | type) == "object"' "$shared_file" >/dev/null 2>&1; then
+    printf 'sync-claude-profiles: 共通設定ファイルが単一のJSONオブジェクトではありません: %s\n' "$shared_file" >&2
+    return 1
+  fi
+
+  local entry name
+  for entry in "$src_root/rules"/*; do
+    name="$(basename "$entry")"
+    is_excluded_name rules "$name" && continue
+    if [ -L "$entry" ] || has_symlink_inside "$entry"; then
+      printf 'sync-claude-profiles: 正本rules配下にシンボリックリンクがあるため中止します: %s\n' "$entry" >&2
+      return 1
+    fi
+  done
+  for entry in "$src_root/skills"/*; do
+    name="$(basename "$entry")"
+    is_excluded_name skills "$name" && continue
+    if [ -L "$entry" ] || has_symlink_inside "$entry"; then
+      printf 'sync-claude-profiles: 正本skills配下にシンボリックリンクがあるため中止します: %s\n' "$entry" >&2
+      return 1
+    fi
+  done
+
+  if [ -f "$scope_file" ] && [ ! -L "$scope_file" ]; then
+    local scope
+    scope="$(tr -d '[:space:]' <"$scope_file")"
+    if [ "$scope" = work ]; then
+      local leaked
+      for leaked in knowledge-capture frontier-watch; do
+        if [ -e "$src_root/skills/$leaked" ] || [ -L "$src_root/skills/$leaked" ]; then
+          printf 'sync-claude-profiles: work環境に除外スキルが残っています(%s/skills/%s)。先に削除してから再実行してください\n' "$src_root" "$leaked" >&2
+          return 1
+        fi
+      done
+    fi
+  fi
+  return 0
+}
+
+validate_source || exit 1
+src_root_phys="$(cd "$src_root" && pwd -P)"
+
+work_tmp=""
+lock_dir=""
+active_tmp=""
+cleanup() {
+  if [ -n "$active_tmp" ] && [ -e "$active_tmp" ]; then
+    rm -rf "$active_tmp" 2>/dev/null || true
+  fi
+  if [ -n "$work_tmp" ] && [ -d "$work_tmp" ]; then
+    rm -rf "$work_tmp" 2>/dev/null || true
+  fi
+  if [ -n "$lock_dir" ] && [ -d "$lock_dir" ]; then
+    rmdir "$lock_dir" 2>/dev/null || true
+  fi
+}
+trap cleanup EXIT INT TERM
+
+umask 077
+work_tmp="$(mktemp -d "${TMPDIR:-/tmp}/sync-claude-profiles.XXXXXX")"
+
+if ! "$dry_run"; then
+  lock_candidate="$profiles_root/.sync.lock"
+  attempt=0
+  while ! mkdir "$lock_candidate" 2>/dev/null; do
+    attempt=$((attempt + 1))
+    if [ "$attempt" -ge 5 ]; then
+      printf 'sync-claude-profiles: 他の同期処理が実行中か、ロックが残っています: %s\n' "$lock_candidate" >&2
+      exit 1
+    fi
+    sleep 1
+  done
+  lock_dir="$lock_candidate"
+fi
+
+merge_settings_to() {
+  local current_file="$1" out_file="$2"
+  if [ ! -e "$current_file" ]; then
+    "$jq_bin" '.' "$shared_file" >"$out_file"
+    return $?
+  fi
+  # shellcheck disable=SC2016
+  "$jq_bin" -n --slurpfile shared "$shared_file" '
+    [inputs]
+    | if length != 1 or (.[0] | type) != "object" then
+        error("settings.jsonは単一のJSONオブジェクトである必要がある")
+      else
+        .[0] * $shared[0]
+      end
+  ' "$current_file" >"$out_file" 2>/dev/null
+}
+
+atomic_copy_file() {
+  local src="$1" dst="$2" mode_preserve="${3:-true}"
+  local parent tmp
+  parent="$(dirname "$dst")"
+  tmp="$(mktemp "$parent/.sync-file.XXXXXX")"
+  active_tmp="$tmp"
+  if [ "$mode_preserve" = true ]; then
+    cp -p "$src" "$tmp"
+  else
+    cp "$src" "$tmp"
+    chmod 600 "$tmp"
+  fi
+  mv "$tmp" "$dst"
+  active_tmp=""
+}
+
+sync_dir() {
+  local src_dir="$1" dst_dir="$2" mode="$3"
+  if [ ! -d "$dst_dir" ]; then
+    if "$dry_run"; then
+      printf 'CREATE %s\n' "$dst_dir"
+    else
+      mkdir -p "$dst_dir"
+    fi
+  fi
+
+  local entry name
+  if [ -d "$dst_dir" ]; then
+    for entry in "$dst_dir"/*; do
+      name="$(basename "$entry")"
+      is_excluded_name "$mode" "$name" && continue
+      if [ ! -e "$src_dir/$name" ]; then
+        if "$dry_run"; then
+          printf 'DELETE %s\n' "$entry"
+        else
+          rm -rf "$entry"
+        fi
+      fi
+    done
+  fi
+
+  local dst_entry tmp_parent old_backup
+  for entry in "$src_dir"/*; do
+    name="$(basename "$entry")"
+    is_excluded_name "$mode" "$name" && continue
+    dst_entry="$dst_dir/$name"
+    if [ -f "$entry" ]; then
+      if [ -f "$dst_entry" ] && [ ! -L "$dst_entry" ] && cmp -s "$entry" "$dst_entry"; then
+        continue
+      fi
+      if "$dry_run"; then
+        printf 'UPDATE %s\n' "$dst_entry"
+        continue
+      fi
+      if [ -d "$dst_entry" ]; then
+        rm -rf "$dst_entry"
+      fi
+      atomic_copy_file "$entry" "$dst_entry" true
+    elif [ -d "$entry" ]; then
+      if [ -d "$dst_entry" ] && [ ! -L "$dst_entry" ] && diff -qr "$entry" "$dst_entry" >/dev/null 2>&1; then
+        continue
+      fi
+      if "$dry_run"; then
+        printf 'UPDATE %s\n' "$dst_entry"
+        continue
+      fi
+      tmp_parent="$(mktemp -d "$dst_dir/.sync-tmp.XXXXXX")"
+      active_tmp="$tmp_parent"
+      cp -pR "$entry" "$tmp_parent/item"
+      if [ -e "$dst_entry" ]; then
+        old_backup="$(mktemp -d "$dst_dir/.sync-old.XXXXXX")"
+        mv "$dst_entry" "$old_backup/item"
+        mv "$tmp_parent/item" "$dst_entry"
+        rm -rf "$old_backup"
+      else
+        mv "$tmp_parent/item" "$dst_entry"
+      fi
+      rmdir "$tmp_parent"
+      active_tmp=""
+    fi
+  done
+}
+
+validate_profile_tree() {
+  local dir="$1" mode="$2"
+  if [ -L "$dir" ]; then
+    printf 'sync-claude-profiles: 同期先がシンボリックリンクのため中止します: %s\n' "$dir" >&2
+    return 1
+  fi
+  if [ -e "$dir" ] && [ ! -d "$dir" ]; then
+    printf 'sync-claude-profiles: 同期先がディレクトリではないため中止します: %s\n' "$dir" >&2
+    return 1
+  fi
+  if [ -d "$dir" ]; then
+    local entry name
+    for entry in "$dir"/*; do
+      name="$(basename "$entry")"
+      is_excluded_name "$mode" "$name" && continue
+      if [ -L "$entry" ] || has_symlink_inside "$entry"; then
+        printf 'sync-claude-profiles: 同期先配下にシンボリックリンクがあるため中止します: %s\n' "$entry" >&2
+        return 1
+      fi
+    done
+  fi
+  return 0
+}
+
+sync_profile() {
+  local profile="$1"
+  local f
+  for f in "$profile/CLAUDE.md" "$profile/settings.json"; do
+    if [ -L "$f" ] || { [ -e "$f" ] && [ ! -f "$f" ]; }; then
+      printf 'sync-claude-profiles: 同期先が通常ファイルではないため中止します: %s\n' "$f" >&2
+      return 1
+    fi
+  done
+  validate_profile_tree "$profile/rules" rules || return 1
+  validate_profile_tree "$profile/skills" skills || return 1
+
+  local snap_tmp="$work_tmp/settings.snap"
+  local merged_tmp="$work_tmp/settings.merged"
+  local had_settings=false
+  rm -f "$snap_tmp" "$merged_tmp"
+
+  if [ -f "$profile/settings.json" ]; then
+    had_settings=true
+    cp "$profile/settings.json" "$snap_tmp"
+    if ! merge_settings_to "$snap_tmp" "$merged_tmp"; then
+      printf 'sync-claude-profiles: %sが有効なJSONオブジェクトではないため中止します。修正するか削除して再実行してください\n' "$profile/settings.json" >&2
+      return 1
+    fi
+  else
+    if ! merge_settings_to "$profile/settings.json" "$merged_tmp"; then
+      printf 'sync-claude-profiles: 共通設定の生成に失敗しました: %s\n' "$profile/settings.json" >&2
+      return 1
+    fi
+  fi
+
+  if [ ! -f "$profile/CLAUDE.md" ] || ! cmp -s "$src_root/CLAUDE.md" "$profile/CLAUDE.md"; then
+    if "$dry_run"; then
+      printf 'UPDATE %s\n' "$profile/CLAUDE.md"
+    else
+      atomic_copy_file "$src_root/CLAUDE.md" "$profile/CLAUDE.md" true
+    fi
+  fi
+
+  sync_dir "$src_root/rules" "$profile/rules" rules
+  sync_dir "$src_root/skills" "$profile/skills" skills
+
+  local need_settings_write=true
+  if "$had_settings" && cmp -s "$merged_tmp" "$profile/settings.json"; then
+    need_settings_write=false
+  fi
+  if "$need_settings_write"; then
+    if "$dry_run"; then
+      printf 'UPDATE %s\n' "$profile/settings.json"
+    else
+      if "$had_settings" && ! cmp -s "$snap_tmp" "$profile/settings.json"; then
+        cp "$profile/settings.json" "$snap_tmp"
+        if ! merge_settings_to "$snap_tmp" "$merged_tmp"; then
+          printf 'sync-claude-profiles: 同期中に%sが壊れたため中止します\n' "$profile/settings.json" >&2
+          return 1
+        fi
+        if ! cmp -s "$snap_tmp" "$profile/settings.json"; then
+          printf 'sync-claude-profiles: 同期中に%sが更新されたため書き込みを中止します\n' "$profile/settings.json" >&2
+          return 1
+        fi
+      fi
+      if ! "$had_settings" && [ -e "$profile/settings.json" ]; then
+        printf 'sync-claude-profiles: 同期中に%sが作成されたため書き込みを中止します\n' "$profile/settings.json" >&2
+        return 1
+      fi
+      atomic_copy_file "$merged_tmp" "$profile/settings.json" false
+    fi
+  fi
+  return 0
+}
+
+failures=0
+for profile in "$profiles_root"/*; do
+  if [ -L "$profile" ]; then
+    printf 'sync-claude-profiles: シンボリックリンクのためスキップします: %s\n' "$profile" >&2
+    continue
+  fi
+  if [ ! -d "$profile" ]; then
+    continue
+  fi
+  if [ "$profile" -ef "$src_root" ] || [ "$(cd "$profile" && pwd -P)" = "$src_root_phys" ]; then
+    printf 'sync-claude-profiles: 正本自身を指すためスキップします: %s\n' "$profile" >&2
+    continue
+  fi
+  if ! sync_profile "$profile"; then
+    failures=$((failures + 1))
+  fi
+done
+
+if [ "$failures" -gt 0 ]; then
+  printf 'sync-claude-profiles: %d件のプロファイルで同期に失敗しました\n' "$failures" >&2
+  exit 1
+fi

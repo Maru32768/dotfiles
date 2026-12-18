@@ -1,0 +1,4 @@
+{{- $shared := include ".claude-settings.json" | fromJson -}}
+{{- /* review-loopの台帳の置き場。絶対パスにする理由はdocs/claude.md */ -}}
+{{- $shared = mergeOverwrite $shared (dict "permissions" (dict "additionalDirectories" (list (printf "%s/.local/state/review-loop" .chezmoi.homeDir)))) -}}
+{{ $shared | toPrettyJson "  " }}

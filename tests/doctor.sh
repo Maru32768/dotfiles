@@ -134,6 +134,18 @@ check "jigu-guardフックが通常コマンドを通す" "[ -z \"\$(printf '%s'
 ja_input='{"tool_input":{"file_path":"/dev/null"},"tool_response":{"structuredPatch":[]}}'
 check "日本語の表記のフックが動く" "printf '%s' '$ja_input' | '$HOME/.agents/hooks/ja-style'"
 check "Claude の設定に日本語の表記のフックがある" 'jq -e ".hooks.PostToolUse[0].hooks[0].command | test(\"ja-style\")" ~/.claude/settings.json'
+if [ -d ~/.claude-profiles ] && [ ! -L ~/.claude-profiles ]; then
+  for profile in ~/.claude-profiles/*; do
+    [ -d "$profile" ] && [ ! -L "$profile" ] || continue
+    pname="$(basename "$profile")"
+    check "Claudeプロファイル(${pname}): CLAUDE.mdが正本と一致" 'cmp -s ~/.claude/CLAUDE.md "$profile/CLAUDE.md"'
+    check "Claudeプロファイル(${pname}): 必須フックが設定されている" 'jq -e "(.hooks.PreToolUse[0].hooks[0].command | test(\"block-signing-bypass\")) and (.hooks.PreToolUse[1].hooks[0].command | test(\"jigu-guard\")) and (.hooks.SessionStart[1].hooks[0].command | test(\"jigu-guard\")) and (.hooks.PostToolUse[0].hooks[0].command | test(\"ja-style\"))" "$profile/settings.json"'
+    check "Claudeプロファイル(${pname}): スキルにシンボリックリンクがない" '[ -z "$(find "$profile/skills" -maxdepth 1 \( -name synced -o -name ".*" \) -prune -o -type l -print 2>/dev/null)" ]'
+    if [ "$work_pc" = true ]; then
+      check "Claudeプロファイル(${pname}): work除外スキルが置かれていない" '[ ! -e "$profile/skills/knowledge-capture" ] && [ ! -e "$profile/skills/frontier-watch" ]'
+    fi
+  done
+fi
 check "Claude Code" 'claude --version'
 if [ "$work_pc" != true ]; then
   t3_pinned="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$HOME/dotfiles/home/.chezmoidata/t3code.toml")"

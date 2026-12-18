@@ -7,7 +7,7 @@ Windows、WSL (Ubuntu 26.04)、WSL ではない Linux の PC、mac の設定と�
 ## コマンド
 
 ```bash
-bash tests/ci/static.sh                 # 環境を作らずにできる検査をすべて(shellcheck、フックのテスト、jiguのテスト、op-runのテスト、setup-credentialsのテスト、split-pdfのテスト、usage-logのテスト、split-pr-stackのテスト、review-loopの記録のテスト、docs-redesignのスクリプトのテスト、docs-overviewのスクリプトのテスト、update-skillsのテスト、不変条件、レンダリング、gitleaks、actionlint)
+bash tests/ci/static.sh                 # 環境を作らずにできる検査をすべて(shellcheck、フックのテスト、jiguのテスト、op-runのテスト、setup-credentialsのテスト、split-pdfのテスト、usage-logのテスト、split-pr-stackのテスト、review-loopの記録のテスト、docs-redesignのスクリプトのテスト、docs-overviewのスクリプトのテスト、update-skillsのテスト、update-t3-codeのテスト、Claudeプロファイル同期のテスト、不変条件、レンダリング、gitleaks、actionlint)
 bash tests/ci/invariants.sh             # 不変条件だけ
 bash tests/ci/render.sh                 # linux、Windows、mac の 6 通りの環境を描画して置かれるものを確かめる (スキルの取得でネットワークを使う)
 bash tests/ci/op-run-test.sh            # op-run (bash 版) のテスト
@@ -20,6 +20,7 @@ bash tests/ci/docs-redesign-test.sh     # docs-redesignのlost.shとoutline.sh�
 bash tests/ci/docs-overview-test.sh     # docs-overviewのview.shのテスト(使い捨てのMarkdownをHTMLに包み、中身が壊れないことと、読み込むスクリプトの固定を試す)
 bash tests/ci/update-skills-test.sh     # update-skills.shのテスト(偽のgitで、スキルとマーケットプレイスの固定を上げる。jqが動かなければmiseで取得する)
 bash tests/ci/update-t3-code-test.sh    # update-t3-code.shのテスト(偽のcurlで、T3 Codeの固定バージョンを上げる)
+bash tests/ci/claude-profiles-test.sh   # sync-claude-profilesのテスト(偽のHOMEで複数プロファイル同期と異常系を試す)
 cd home/.hooks-src/block-signing-bypass && go test ./...            # 署名回避防止フックのテスト
 cd home/.hooks-src/block-signing-bypass && go test -run 'TestName' ./...  # 1 つだけ
 cd home/.hooks-src/ja-style && go test ./...                        # 日本語の表記のフックのテスト

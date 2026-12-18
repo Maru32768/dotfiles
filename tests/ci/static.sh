@@ -30,7 +30,7 @@ repo_files() {
 run_shellcheck() {
   {
     repo_files '*.sh'
-    repo_files 'home/dot_local/bin/executable_jigu' 'home/dot_config/git/hooks/*'
+    repo_files 'home/dot_local/bin/executable_jigu' 'home/dot_local/bin/executable_sync-claude-profiles' 'home/dot_config/git/hooks/*'
   } | xargs shellcheck -s bash
 }
 
@@ -61,6 +61,7 @@ section "docs-redesignのスクリプトのテスト" bash tests/ci/docs-redesig
 section "docs-overviewのスクリプトのテスト" bash tests/ci/docs-overview-test.sh
 section "update-skillsのテスト" bash tests/ci/update-skills-test.sh
 section "update-t3-codeのテスト" bash tests/ci/update-t3-code-test.sh
+section "Claudeプロファイル同期のテスト" bash tests/ci/claude-profiles-test.sh
 section "不変条件" bash tests/ci/invariants.sh
 section "chezmoi のレンダリング" bash tests/ci/render.sh
 section "秘密情報の検出 (履歴すべて)" mise exec "gitleaks@$GITLEAKS_VERSION" -- gitleaks git --redact --no-banner .
