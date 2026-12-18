@@ -352,7 +352,9 @@ max-cache-ttl-ssh 259200
 disable-scdaemon'
 check "darwin-main: GitHub の SSH の鍵を ssh-agent に読み込み、パスフレーズを Keychain に保存する" 'grep -qx "    AddKeysToAgent yes" "$work/darwin-main/home/.ssh/config" && grep -qx "    UseKeychain yes" "$work/darwin-main/home/.ssh/config"'
 blocked "linux-main: SSH の設定に mac だけの行がない" 'grep -qE "UseKeychain|AddKeysToAgent" "$work/linux-main/home/.ssh/config"'
-check "darwin-main: .zshrcがテレメトリ無効化の環境変数を設定する" 'grep -qx "export T3CODE_TELEMETRY_ENABLED=false" "$work/darwin-main/home/.zshrc" && grep -qx "export DO_NOT_TRACK=1" "$work/darwin-main/home/.zshrc"'
+for mac_env in darwin-main darwin-work; do
+  check "$mac_env: .zshrcがテレメトリ無効化の環境変数を設定する" 'grep -qx "export T3CODE_TELEMETRY_ENABLED=false" "$work/$mac_env/home/.zshrc" && grep -qx "export DO_NOT_TRACK=1" "$work/$mac_env/home/.zshrc"'
+done
 if command -v zsh >/dev/null; then
   zhome="$work/zsh-home"
   mkdir -p "$zhome"

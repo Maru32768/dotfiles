@@ -56,12 +56,15 @@ DOTFILES_WORK=1 chezmoi init && chezmoi apply
 - **業務環境でT3 Codeを使う場合のManaged Policy**: 管理者領域への配置が必要なため`chezmoi`では自動配置せず、雛形を`provision/t3code/work-policy.json`に置いている(テレメトリ･リモート接続･環境リンク･Webhook･ブラウザCookie取込･プレビュートンネル･worktreeコマンド･自動更新･エージェントのブラウザ操作を禁止し、`maxRuntimeMode`を`approval-required`、許可プロバイダを`claudeAgent`･`codex`に制限)。Desktopアプリやバックグラウンドサービスは`~/.zshrc`を読まないことがあるため、業務端末でT3 Codeを使う場合はこのポリシーを配置する(1台につきMDMプロファイルか`policy.json`の片方のみ有効にし、配置後はT3 Codeを再起動する)。
 
   ```bash
-  t3 policy check ~/dotfiles/provision/t3code/work-policy.json
-  # macOSへ直接配置する場合(管理者権限が必要。Linuxは/etc/t3code/policy.json、WindowsはC:\Program Files\T3Code\policy.json)
-  sudo install -d -m 755 "/Library/Application Support/T3Code"
-  sudo install -m 644 ~/dotfiles/provision/t3code/work-policy.json "/Library/Application Support/T3Code/policy.json"
+  # 既存のManaged Policy(MDMプロファイルや既存policy.json)の有無を確認
+  t3 policy show
+  # 検証に通ったときだけmacOSへ直接配置する(管理者権限が必要。Linuxは/etc/t3code/policy.json、WindowsはC:\Program Files\T3Code\policy.json)
+  t3 policy check ~/dotfiles/provision/t3code/work-policy.json \
+    && sudo install -d -m 755 "/Library/Application Support/T3Code" \
+    && sudo install -m 644 ~/dotfiles/provision/t3code/work-policy.json "/Library/Application Support/T3Code/policy.json"
   # MDM構成プロファイルを作る場合(IT管理者に配布を依頼するとき)
-  t3 policy templates --policy ~/dotfiles/provision/t3code/work-policy.json ./t3-policy-templates
+  t3 policy check ~/dotfiles/provision/t3code/work-policy.json \
+    && t3 policy templates --policy ~/dotfiles/provision/t3code/work-policy.json ./t3-policy-templates
   # 再起動後に読み込みを確認
   t3 policy show
   ```

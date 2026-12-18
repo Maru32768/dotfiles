@@ -71,7 +71,7 @@ done
 
 if jq -e '
   .schemaVersion == 1 and
-  (.organization | type == "string" and length > 0) and
+  .organization == "Work" and
   .settings.enableAgentBrowserAccess == {value: false, locked: true} and
   .settings.enableProviderUpdateChecks == {value: false, locked: true} and
   .limits.telemetry == false and
