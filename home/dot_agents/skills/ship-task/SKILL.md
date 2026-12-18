@@ -68,6 +68,7 @@ issue指定があれば`gh issue view <N>`で本文を読む(信頼境界と扱�
 | PR | 直接push禁止か、人のレビューまたはPR必須検査があり、チームの決まりが無い | 作業ブランチへpush→Ready PR作成(Draftにせずレビューできる状態)。マージは確認を取る。CI失敗･コメント対応は`references/after-pr.md` |
 | チームのPR | ベースPR･子issue･Sprint･QAの決まりがある | `references/team-prs.md`に従う |
 
+- **別worktreeからの`Auto-Land`**: 別worktreeで作業したときはメインcheckoutのブランチを切り替えず、`git fetch origin <default>`でfast-forward可能を確認したうえでworktreeから`git push origin HEAD:<default>`＋`git fetch origin <default>:<default>`で着地し、完了後に一時worktreeと作業ブランチを片付ける。
 - **PR本文**: `pr`の型で書き、検証の証拠と完了ブリーフの要点を載せて`prose-polish`にかける。
 - **下のスライスを後から直したとき**: rebaseせず下のブランチを上へマージし、`jigu gate`を回し直す。
 - **着地済みの変更の欠陥を直したとき**: `jigu finding add --origin post-landing --stage post-landing`で記録する。
