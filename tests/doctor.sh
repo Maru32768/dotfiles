@@ -140,7 +140,7 @@ if [ -d ~/.claude-profiles ] && [ ! -L ~/.claude-profiles ]; then
     pname="$(basename "$profile")"
     check "Claudeプロファイル(${pname}): CLAUDE.mdが正本と一致" 'cmp -s ~/.claude/CLAUDE.md "$profile/CLAUDE.md"'
     check "Claudeプロファイル(${pname}): 必須フックが設定されている" 'jq -e "(.hooks.PreToolUse[0].hooks[0].command | test(\"block-signing-bypass\")) and (.hooks.PreToolUse[1].hooks[0].command | test(\"jigu-guard\")) and (.hooks.SessionStart[1].hooks[0].command | test(\"jigu-guard\")) and (.hooks.PostToolUse[0].hooks[0].command | test(\"ja-style\"))" "$profile/settings.json"'
-    check "Claudeプロファイル(${pname}): スキルにシンボリックリンクがない" '[ -z "$(find "$profile/skills" -maxdepth 1 \( -name synced -o -name ".*" \) -prune -o -type l -print 2>/dev/null)" ]'
+    check "Claudeプロファイル(${pname}): スキルにシンボリックリンクがない" '[ ! -d "$profile/skills" ] || { found="$(find "$profile/skills" \( -path "$profile/skills/synced" -o -path "$profile/skills/.*" \) -prune -o -type l -print)" && [ -z "$found" ]; }'
     if [ "$work_pc" = true ]; then
       check "Claudeプロファイル(${pname}): work除外スキルが置かれていない" '[ ! -e "$profile/skills/knowledge-capture" ] && [ ! -e "$profile/skills/frontier-watch" ]'
     fi

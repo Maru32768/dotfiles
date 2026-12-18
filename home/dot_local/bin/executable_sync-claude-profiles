@@ -69,12 +69,15 @@ has_symlink_inside() {
 }
 
 is_excluded_name() {
-  local mode="$1" name="$2"
+  local mode="$1" name="$2" lower
   case "$name" in
     .*) return 0 ;;
   esac
-  if [ "$mode" = skills ] && [ "$name" = synced ]; then
-    return 0
+  if [ "$mode" = skills ]; then
+    lower="$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]')"
+    if [ "$lower" = synced ]; then
+      return 0
+    fi
   fi
   return 1
 }
@@ -109,7 +112,11 @@ validate_source() {
 
   local entry name
   for entry in "$src_root/rules"/*; do
-    name="$(basename "$entry")"
+    name="${entry##*/}"
+    if [ -z "$name" ] || [ "$name" = "." ] || [ "$name" = ".." ]; then
+      printf 'sync-claude-profiles: 不正なエントリ名のため中止します: %s\n' "$entry" >&2
+      return 1
+    fi
     is_excluded_name rules "$name" && continue
     if [ -L "$entry" ] || has_symlink_inside "$entry"; then
       printf 'sync-claude-profiles: 正本rules配下にシンボリックリンクがあるため中止します: %s\n' "$entry" >&2
@@ -117,7 +124,11 @@ validate_source() {
     fi
   done
   for entry in "$src_root/skills"/*; do
-    name="$(basename "$entry")"
+    name="${entry##*/}"
+    if [ -z "$name" ] || [ "$name" = "." ] || [ "$name" = ".." ]; then
+      printf 'sync-claude-profiles: 不正なエントリ名のため中止します: %s\n' "$entry" >&2
+      return 1
+    fi
     is_excluded_name skills "$name" && continue
     if [ -L "$entry" ] || has_symlink_inside "$entry"; then
       printf 'sync-claude-profiles: 正本skills配下にシンボリックリンクがあるため中止します: %s\n' "$entry" >&2
@@ -125,18 +136,18 @@ validate_source() {
     fi
   done
 
+  local scope=""
   if [ -f "$scope_file" ] && [ ! -L "$scope_file" ]; then
-    local scope
-    scope="$(tr -d '[:space:]' <"$scope_file")"
-    if [ "$scope" = work ]; then
-      local leaked
-      for leaked in knowledge-capture frontier-watch; do
-        if [ -e "$src_root/skills/$leaked" ] || [ -L "$src_root/skills/$leaked" ]; then
-          printf 'sync-claude-profiles: work環境に除外スキルが残っています(%s/skills/%s)。先に削除してから再実行してください\n' "$src_root" "$leaked" >&2
-          return 1
-        fi
-      done
-    fi
+    scope="$(tr -d '[:space:]' <"$scope_file" 2>/dev/null || true)"
+  fi
+  if [ "$scope" != personal ]; then
+    local leaked
+    for leaked in knowledge-capture frontier-watch; do
+      if [ -e "$src_root/skills/$leaked" ] || [ -L "$src_root/skills/$leaked" ]; then
+        printf 'sync-claude-profiles: personal以外の環境(scope=%s)に除外スキルが残っています(%s/skills/%s)。先に削除してから再実行してください\n' "${scope:-未設定}" "$src_root" "$leaked" >&2
+        return 1
+      fi
+    done
   fi
   return 0
 }
@@ -158,7 +169,9 @@ cleanup() {
     rmdir "$lock_dir" 2>/dev/null || true
   fi
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 umask 077
 work_tmp="$(mktemp -d "${TMPDIR:-/tmp}/sync-claude-profiles.XXXXXX")"
@@ -197,17 +210,18 @@ merge_settings_to() {
 atomic_copy_file() {
   local src="$1" dst="$2" mode_preserve="${3:-true}"
   local parent tmp
-  parent="$(dirname "$dst")"
-  tmp="$(mktemp "$parent/.sync-file.XXXXXX")"
+  parent="${dst%/*}"
+  tmp="$(mktemp "$parent/.sync-file.XXXXXX")" || return 1
   active_tmp="$tmp"
   if [ "$mode_preserve" = true ]; then
-    cp -p "$src" "$tmp"
+    cp -p "$src" "$tmp" || { rm -f "$tmp"; active_tmp=""; return 1; }
   else
-    cp "$src" "$tmp"
-    chmod 600 "$tmp"
+    cp "$src" "$tmp" || { rm -f "$tmp"; active_tmp=""; return 1; }
+    chmod 600 "$tmp" || { rm -f "$tmp"; active_tmp=""; return 1; }
   fi
-  mv "$tmp" "$dst"
+  mv "$tmp" "$dst" || { rm -f "$tmp"; active_tmp=""; return 1; }
   active_tmp=""
+  return 0
 }
 
 sync_dir() {
@@ -216,20 +230,24 @@ sync_dir() {
     if "$dry_run"; then
       printf 'CREATE %s\n' "$dst_dir"
     else
-      mkdir -p "$dst_dir"
+      mkdir -p "$dst_dir" || return 1
     fi
   fi
 
   local entry name
   if [ -d "$dst_dir" ]; then
     for entry in "$dst_dir"/*; do
-      name="$(basename "$entry")"
+      name="${entry##*/}"
+      if [ -z "$name" ] || [ "$name" = "." ] || [ "$name" = ".." ]; then
+        printf 'sync-claude-profiles: 不正なエントリ名のため中止します: %s\n' "$entry" >&2
+        return 1
+      fi
       is_excluded_name "$mode" "$name" && continue
       if [ ! -e "$src_dir/$name" ]; then
         if "$dry_run"; then
           printf 'DELETE %s\n' "$entry"
         else
-          rm -rf "$entry"
+          rm -rf "$entry" || return 1
         fi
       fi
     done
@@ -237,7 +255,11 @@ sync_dir() {
 
   local dst_entry tmp_parent old_backup
   for entry in "$src_dir"/*; do
-    name="$(basename "$entry")"
+    name="${entry##*/}"
+    if [ -z "$name" ] || [ "$name" = "." ] || [ "$name" = ".." ]; then
+      printf 'sync-claude-profiles: 不正なエントリ名のため中止します: %s\n' "$entry" >&2
+      return 1
+    fi
     is_excluded_name "$mode" "$name" && continue
     dst_entry="$dst_dir/$name"
     if [ -f "$entry" ]; then
@@ -249,9 +271,9 @@ sync_dir() {
         continue
       fi
       if [ -d "$dst_entry" ]; then
-        rm -rf "$dst_entry"
+        rm -rf "$dst_entry" || return 1
       fi
-      atomic_copy_file "$entry" "$dst_entry" true
+      atomic_copy_file "$entry" "$dst_entry" true || return 1
     elif [ -d "$entry" ]; then
       if [ -d "$dst_entry" ] && [ ! -L "$dst_entry" ] && diff -qr "$entry" "$dst_entry" >/dev/null 2>&1; then
         continue
@@ -260,21 +282,27 @@ sync_dir() {
         printf 'UPDATE %s\n' "$dst_entry"
         continue
       fi
-      tmp_parent="$(mktemp -d "$dst_dir/.sync-tmp.XXXXXX")"
+      tmp_parent="$(mktemp -d "$dst_dir/.sync-tmp.XXXXXX")" || return 1
       active_tmp="$tmp_parent"
-      cp -pR "$entry" "$tmp_parent/item"
+      cp -pR "$entry" "$tmp_parent/item" || { rm -rf "$tmp_parent"; active_tmp=""; return 1; }
       if [ -e "$dst_entry" ]; then
-        old_backup="$(mktemp -d "$dst_dir/.sync-old.XXXXXX")"
-        mv "$dst_entry" "$old_backup/item"
-        mv "$tmp_parent/item" "$dst_entry"
-        rm -rf "$old_backup"
+        old_backup="$(mktemp -d "$dst_dir/.sync-old.XXXXXX")" || { rm -rf "$tmp_parent"; active_tmp=""; return 1; }
+        mv "$dst_entry" "$old_backup/item" || { rm -rf "$tmp_parent" "$old_backup"; active_tmp=""; return 1; }
+        if ! mv "$tmp_parent/item" "$dst_entry"; then
+          mv "$old_backup/item" "$dst_entry" 2>/dev/null || true
+          rm -rf "$tmp_parent" "$old_backup"
+          active_tmp=""
+          return 1
+        fi
+        rm -rf "$old_backup" || return 1
       else
-        mv "$tmp_parent/item" "$dst_entry"
+        mv "$tmp_parent/item" "$dst_entry" || { rm -rf "$tmp_parent"; active_tmp=""; return 1; }
       fi
-      rmdir "$tmp_parent"
+      rmdir "$tmp_parent" || return 1
       active_tmp=""
     fi
   done
+  return 0
 }
 
 validate_profile_tree() {
@@ -290,7 +318,11 @@ validate_profile_tree() {
   if [ -d "$dir" ]; then
     local entry name
     for entry in "$dir"/*; do
-      name="$(basename "$entry")"
+      name="${entry##*/}"
+      if [ -z "$name" ] || [ "$name" = "." ] || [ "$name" = ".." ]; then
+        printf 'sync-claude-profiles: 不正なエントリ名のため中止します: %s\n' "$entry" >&2
+        return 1
+      fi
       is_excluded_name "$mode" "$name" && continue
       if [ -L "$entry" ] || has_symlink_inside "$entry"; then
         printf 'sync-claude-profiles: 同期先配下にシンボリックリンクがあるため中止します: %s\n' "$entry" >&2
@@ -320,7 +352,7 @@ sync_profile() {
 
   if [ -f "$profile/settings.json" ]; then
     had_settings=true
-    cp "$profile/settings.json" "$snap_tmp"
+    cp "$profile/settings.json" "$snap_tmp" || return 1
     if ! merge_settings_to "$snap_tmp" "$merged_tmp"; then
       printf 'sync-claude-profiles: %sが有効なJSONオブジェクトではないため中止します。修正するか削除して再実行してください\n' "$profile/settings.json" >&2
       return 1
@@ -336,12 +368,12 @@ sync_profile() {
     if "$dry_run"; then
       printf 'UPDATE %s\n' "$profile/CLAUDE.md"
     else
-      atomic_copy_file "$src_root/CLAUDE.md" "$profile/CLAUDE.md" true
+      atomic_copy_file "$src_root/CLAUDE.md" "$profile/CLAUDE.md" true || return 1
     fi
   fi
 
-  sync_dir "$src_root/rules" "$profile/rules" rules
-  sync_dir "$src_root/skills" "$profile/skills" skills
+  sync_dir "$src_root/rules" "$profile/rules" rules || return 1
+  sync_dir "$src_root/skills" "$profile/skills" skills || return 1
 
   local need_settings_write=true
   if "$had_settings" && cmp -s "$merged_tmp" "$profile/settings.json"; then
@@ -352,7 +384,7 @@ sync_profile() {
       printf 'UPDATE %s\n' "$profile/settings.json"
     else
       if "$had_settings" && ! cmp -s "$snap_tmp" "$profile/settings.json"; then
-        cp "$profile/settings.json" "$snap_tmp"
+        cp "$profile/settings.json" "$snap_tmp" || return 1
         if ! merge_settings_to "$snap_tmp" "$merged_tmp"; then
           printf 'sync-claude-profiles: 同期中に%sが壊れたため中止します\n' "$profile/settings.json" >&2
           return 1
@@ -361,12 +393,15 @@ sync_profile() {
           printf 'sync-claude-profiles: 同期中に%sが更新されたため書き込みを中止します\n' "$profile/settings.json" >&2
           return 1
         fi
+        if cmp -s "$merged_tmp" "$profile/settings.json"; then
+          return 0
+        fi
       fi
       if ! "$had_settings" && [ -e "$profile/settings.json" ]; then
         printf 'sync-claude-profiles: 同期中に%sが作成されたため書き込みを中止します\n' "$profile/settings.json" >&2
         return 1
       fi
-      atomic_copy_file "$merged_tmp" "$profile/settings.json" false
+      atomic_copy_file "$merged_tmp" "$profile/settings.json" false || return 1
     fi
   fi
   return 0

@@ -176,15 +176,64 @@ for bad_case in "broken:{bad" "empty:" "concat:{\"model\":\"a\"}\n{\"model\":\"b
   check "他プロファイル(good)の同期は継続して完了する" 'cmp -s "$hb/.claude/CLAUDE.md" "$hb/.claude-profiles/good/CLAUDE.md" && [ -f "$hb/.claude-profiles/good/settings.json" ]'
 done
 
-# --- 5. work環境の除外スキル残留による流出阻止 ---
+# --- 5. work環境･scope欠落時の除外スキル残留による流出阻止(fail-closed) ---
 hw="$work/case-work-leak"
 setup_home "$hw" work
 mkdir -p "$hw/.claude/skills/knowledge-capture" "$hw/.claude-profiles/sub1"
 printf '# leak\n' >"$hw/.claude/skills/knowledge-capture/SKILL.md"
 blocked "work環境でknowledge-capture残留時は同期を拒否する" 'run_sync "$hw"'
 check "work残留拒否時はプロファイルへコピーされない" '[ ! -e "$hw/.claude-profiles/sub1/skills" ]'
+rm -f "$hw/.config/dotfiles/scope"
+blocked "scope欠落時もfail-closedでknowledge-capture残留を拒否する" 'run_sync "$hw"'
+printf 'unknown\n' >"$hw/.config/dotfiles/scope"
+blocked "scope不正値時もfail-closedでknowledge-capture残留を拒否する" 'run_sync "$hw"'
+printf 'personal\n' >"$hw/.config/dotfiles/scope"
+check "scopeがpersonal明示ならknowledge-captureを含めて同期できる" 'run_sync "$hw"'
+printf 'work\n' >"$hw/.config/dotfiles/scope"
 rm -rf "$hw/.claude/skills/knowledge-capture"
 check "残留スキル削除後はwork環境で正常に同期できる" 'run_sync "$hw"'
+
+# --- 5-2. 大文字小文字違いのSynced除外と改行ファイル名の安全処理 ---
+hc="$work/case-edge-names"
+setup_home "$hc"
+mkdir -p "$hc/.claude/skills/Synced" "$hc/.claude-profiles/sub1/skills/synced"
+printf 'upper-synced\n' >"$hc/.claude/skills/Synced/from-src.md"
+printf 'keep-synced\n' >"$hc/.claude-profiles/sub1/skills/synced/keep.md"
+nl_file="$hc/.claude-profiles/sub1/skills/"$'\n'
+printf 'newline-name\n' >"$nl_file"
+check "Synced除外と改行ファイル名を含む同期が成功する" 'run_sync "$hc"'
+check "大文字小文字違いのSyncedは同期されない" '[ ! -e "$hc/.claude-profiles/sub1/skills/Synced" ] && [ "$(cat "$hc/.claude-profiles/sub1/skills/synced/keep.md")" = keep-synced ]'
+check "改行のみのファイル名だけを消し、skills全体やsyncedは保護される" '[ ! -e "$nl_file" ] && [ -f "$hc/.claude-profiles/sub1/skills/usage-cap/SKILL.md" ] && [ -f "$hc/.claude-profiles/sub1/skills/synced/keep.md" ]'
+
+# --- 5-3. cp失敗時に空ファイル上書きや既存スキル消失が起きない ---
+hf="$work/case-cp-fail"
+setup_home "$hf"
+mkdir -p "$hf/.claude-profiles/sub1/skills/usage-cap" "$hf/failbin"
+printf 'orig-claude\n' >"$hf/.claude-profiles/sub1/CLAUDE.md"
+printf '{"model":"orig"}\n' >"$hf/.claude-profiles/sub1/settings.json"
+printf 'orig-cap\n' >"$hf/.claude-profiles/sub1/skills/usage-cap/SKILL.md"
+printf '#!/bin/bash\nexit 1\n' >"$hf/failbin/cp"
+chmod +x "$hf/failbin/cp"
+blocked "cp失敗時は非0で終了する" 'PATH="$hf/failbin:$PATH" run_sync "$hf"'
+check "cp失敗時に既存CLAUDE.md･settings.json･skillsが壊れない" '[ "$(cat "$hf/.claude-profiles/sub1/CLAUDE.md")" = orig-claude ] && [ "$(cat "$hf/.claude-profiles/sub1/settings.json")" = "{\"model\":\"orig\"}" ] && [ "$(cat "$hf/.claude-profiles/sub1/skills/usage-cap/SKILL.md")" = orig-cap ]'
+
+# --- 5-4. 同期中のTERMで即終了しロック解除･後続処理が止まる ---
+hsig="$work/case-sigterm"
+setup_home "$hsig"
+mkdir -p "$hsig/.claude-profiles/sub1" "$hsig/sigbin"
+real_cp="$(command -v cp)"
+cat >"$hsig/sigbin/cp" <<EOF
+#!/bin/bash
+if [ ! -e "$hsig/sig-fired" ]; then
+  : >"$hsig/sig-fired"
+  kill -TERM "\$PPID"
+  exit 143
+fi
+exec "$real_cp" "\$@"
+EOF
+chmod +x "$hsig/sigbin/cp"
+blocked "同期中にTERMを受けたら非0で終了する" 'PATH="$hsig/sigbin:$PATH" run_sync "$hsig"'
+check "TERM終了後にロックが残らず後続ファイル(settings.json)が作られない" '[ ! -e "$hsig/.claude-profiles/.sync.lock" ] && [ ! -e "$hsig/.claude-profiles/sub1/settings.json" ]'
 
 # --- 6. 空の正本による全削除防止 ---
 he="$work/case-empty-src"

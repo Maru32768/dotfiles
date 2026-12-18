@@ -221,7 +221,8 @@ T3 Codeなどで複数のClaudeアカウントを使い分けるとき、追加�
 - 同期する4項目は正本の写しであり、プロファイル側で直接編集･追加した`rules/`や`skills/`は次の同期で上書き･削除される。退避用ディレクトリは`.`で始まる名前にすれば対象外になる。
 - 事前確認は`sync-claude-profiles --dry-run`を使う。
 - 既存`settings.json`が壊れたJSONや空ファイルのとき、または正本･同期先にシンボリックリンクが混入しているときは、そのプロファイルの書き込みを中止してエラーを返す。
-- `work = true`の端末で正本に除外スキル(`knowledge-capture`･`frontier-watch`)が残っているときは、流出を防ぐため同期を拒否する。
+- `work = true`の端末(または`~/.config/dotfiles/scope`が`personal`以外の環境)で正本に除外スキル(`knowledge-capture`･`frontier-watch`)が残っているときは、流出を防ぐため同期を拒否する。
+- 強制終了等でロック(`~/.claude-profiles/.sync.lock`)が残った場合は、他の同期プロセスが無いことを確認してから`rmdir ~/.claude-profiles/.sync.lock`で解除する。
 
 ### 新しいプロファイルの追加手順
 

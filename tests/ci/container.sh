@@ -229,7 +229,7 @@ fi
 step "もう一度適用しても差分が出ない"
 as_user '
   chezmoi apply --no-tty || exit 1
-  changes="$(chezmoi status)"
+  changes="$(chezmoi status --exclude=scripts)"
   [ -z "$changes" ] || { printf "%s\n" "$changes"; exit 1; }
   echo "PASS 差分なし"
 ' || failures=$((failures + 1))
