@@ -170,10 +170,10 @@ check "windows-main: Codex の共通設定が優先される" 'jq -e ".windows.s
 check "Codex の設定がない環境でも共通設定から作れる" '[ "$(cm windows-main execute-template --with-stdin "$(cat "$root/home/dot_codex/modify_config.toml")" </dev/null | cm windows-main execute-template --with-stdin "{{ .chezmoi.stdin | fromToml | toJson }}")" = "$(toml_json windows-main "$root/home/.codex-config.toml")" ]'
 
 # --- 普段の環境 ---
-for file in .ssh/config .gnupg/gpg-agent.conf .claude/settings.json .claude/CLAUDE.md .tmux.conf .vimrc .local/bin/op-run .local/bin/split-pdf .local/bin/usage-log .local/bin/jigu .config/git/hooks/pre-push; do
+for file in .ssh/config .gnupg/gpg-agent.conf .claude/settings.json .claude/CLAUDE.md .tmux.conf .vimrc .local/bin/op-run .local/bin/split-pdf .local/bin/usage-log .local/bin/sync-claude-profiles .local/bin/jigu .config/dotfiles/claude-shared-settings.json .config/git/hooks/pre-push; do
   check "linux-main: $file がある" '[ -f "$work/linux-main/home/$file" ]'
 done
-for tool in op-run split-pdf usage-log jigu; do
+for tool in op-run split-pdf usage-log sync-claude-profiles jigu; do
   check "linux-main: $tool が実行できる" '[ -x "$work/linux-main/home/.local/bin/$tool" ]'
 done
 check "linux-main: .config/git/hooks/pre-pushが実行できる" '[ -x "$work/linux-main/home/.config/git/hooks/pre-push" ]'
@@ -194,7 +194,7 @@ check "linux-main: Claudeの設定にjigu-guardのフックがある" 'jq -e "(.
 check "linux-main: Claude の設定に日本語の表記のフックがある" 'jq -e ".hooks.PostToolUse[0] | .matcher == \"Edit|Write\" and (.hooks[0].command | test(\"ja-style\"))" "$work/linux-main/home/.claude/settings.json"'
 # 初回は数分かかるので、セッションを待たせないようにバックグラウンドで動かす
 check "linux-main: 開始時に usage-log の collect をバックグラウンドで動かす" 'jq -e ".hooks.SessionStart[0].hooks[0] | .async == true and (.command | test(\"usage-log\\\" collect\"))" "$work/linux-main/home/.claude/settings.json"'
-equals "linux-main: 実行するスクリプト" "$(scripts_of linux-main)" "10-mise-install.sh 20-build-hooks.sh 25-build-jigu.sh 30-vim-plugins.sh 40-claude-code.sh 50-gh-extensions.sh 60-t3-code.sh 65-t3-antigravity-hooks.sh"
+equals "linux-main: 実行するスクリプト" "$(scripts_of linux-main)" "10-mise-install.sh 20-build-hooks.sh 25-build-jigu.sh 30-vim-plugins.sh 40-claude-code.sh 50-gh-extensions.sh 60-t3-code.sh 65-t3-antigravity-hooks.sh 80-claude-profiles.sh"
 
 # --- knowledge-capture (docs/skills.md) ---
 # 許可を広げるときは、何を許すことになるかを確かめてから、期待する値を直す
@@ -281,7 +281,7 @@ for file in .wslconfig OneDrive/Documents/PowerShell/Microsoft.PowerShell_profil
 done
 check "windows-main: plamo-server.cmd がある" '[ -f "$work/windows-main/home/.local/bin/plamo-server.cmd" ]'
 check "windows-main: plamo-server は 127.0.0.1 だけで待ち受け、CORS を localhost に絞る" 'grep -qF -- "--host 127.0.0.1 --port 8077 --cors-origins localhost --no-cors-credentials" "$work/windows-main/home/.local/bin/plamo-server.cmd"'
-for file in .tmux.conf .ssh .config/environment.d .local/bin/op-run .zshrc .zprofile; do
+for file in .tmux.conf .ssh .config/environment.d .local/bin/op-run .local/bin/sync-claude-profiles .config/dotfiles/claude-shared-settings.json .zshrc .zprofile; do
   blocked "windows-main: $file がない" '[ -e "$work/windows-main/home/$file" ]'
 done
 equals "windows-main: gpg-agent.conf は既存の行を残し、キャッシュを WSL と同じにする" "$(cat "$work/windows-main/home/.gnupg/gpg-agent.conf")" 'pinentry-program C:\pinentry.exe
@@ -306,7 +306,7 @@ blocked "linux-main と windows-main と darwin-main: PLaMo のサービスが�
 llama_service="$(grep -oE 'llama\.cpp\[[^]]*\]@b[0-9]+' "$root"/home/dot_config/systemd/user/plamo-server.service | grep -oE 'b[0-9]+$')"
 llama_mise="$(sed -n 's/^"github:ggml-org\/llama.cpp" = { version = "\(b[0-9]*\)".*/\1/p' "$root"/home/dot_config/mise/config.toml)"
 equals "llama.cpp の版は、サービスと mise の設定で揃っている" "$llama_service" "${llama_mise:-(読み取れない)}"
-equals "linux-desktop: 実行するスクリプトはlinux-mainに70-cua-driver.shを足したもの" "$(scripts_of linux-desktop)" "$(scripts_of linux-main) 70-cua-driver.sh"
+equals "linux-desktop: 実行するスクリプトはlinux-mainに70-cua-driver.shを足したもの" "$(scripts_of linux-desktop)" "$({ scripts_of linux-main | tr ' ' '\n'; echo 70-cua-driver.sh; } | sort | paste -sd ' ' -)"
 check "linux-main: Windows 側の mise の設定を読まない" 'grep -q MISE_IGNORED_CONFIG_PATHS "$work/linux-main/home/.bash_profile"'
 blocked "linux-desktop: /mnt/c を前提にしない" 'grep -q MISE_IGNORED_CONFIG_PATHS "$work/linux-desktop/home/.bash_profile"'
 check "linux-desktop: コミット署名が有効" 'grep -q "gpgsign = true" "$work/linux-desktop/home/.gitconfig"'
@@ -380,7 +380,7 @@ fi
 DOTFILES_SIGNING_KEY=1111222233334444 init_of darwin-work >/dev/null 2>&1
 check "darwin-work: 環境変数なしで init し直せる" 'init_of darwin-work'
 equals "darwin-work: 環境変数なしで init し直しても鍵、host、work が残る" "$(data_of darwin-work '.signingKey + " " + .host + " " + (.work | tojson)')" "1111222233334444 mac true"
-equals "darwin-work: T3 Code･Cua Driver系スクリプトを実行しない" "$(scripts_of darwin-work)" "10-mise-install.sh 20-build-hooks.sh 25-build-jigu.sh 30-vim-plugins.sh 40-claude-code.sh 50-gh-extensions.sh"
+equals "darwin-work: T3 Code･Cua Driver系スクリプトを実行しない" "$(scripts_of darwin-work)" "10-mise-install.sh 20-build-hooks.sh 25-build-jigu.sh 30-vim-plugins.sh 40-claude-code.sh 50-gh-extensions.sh 80-claude-profiles.sh"
 DOTFILES_WORK=0 init_of darwin-work >/dev/null 2>&1
 equals "darwin-work: DOTFILES_WORK=0 で work が false に戻る" "$(data_of darwin-work '.work | tojson')" false
 mkdir -p "$work/darwin-bad/home" "$work/darwin-bad/fakehome"

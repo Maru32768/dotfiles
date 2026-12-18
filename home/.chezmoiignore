@@ -15,7 +15,10 @@
 60-t3-code.sh
 65-t3-antigravity-hooks.sh
 70-cua-driver.sh
+80-claude-profiles.sh
 .local/bin/op-run
+.local/bin/sync-claude-profiles
+.config/dotfiles/claude-shared-settings.json
 {{ else }}
 .wslconfig
 OneDrive
@@ -95,6 +98,7 @@ OneDrive/**
 .local/bin/op-run
 .local/bin/split-pdf
 .local/bin/usage-log
+.local/bin/sync-claude-profiles
 .local/bin/jigu
 .local/state
 .local/state/**
@@ -116,4 +120,5 @@ OneDrive/**
 60-t3-code.sh
 65-t3-antigravity-hooks.sh
 70-cua-driver.sh
+80-claude-profiles.sh
 {{ end }}
