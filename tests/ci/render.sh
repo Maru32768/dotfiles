@@ -352,6 +352,7 @@ max-cache-ttl-ssh 259200
 disable-scdaemon'
 check "darwin-main: GitHub の SSH の鍵を ssh-agent に読み込み、パスフレーズを Keychain に保存する" 'grep -qx "    AddKeysToAgent yes" "$work/darwin-main/home/.ssh/config" && grep -qx "    UseKeychain yes" "$work/darwin-main/home/.ssh/config"'
 blocked "linux-main: SSH の設定に mac だけの行がない" 'grep -qE "UseKeychain|AddKeysToAgent" "$work/linux-main/home/.ssh/config"'
+check "darwin-main: .zshrcがテレメトリ無効化の環境変数を設定する" 'grep -qx "export T3CODE_TELEMETRY_ENABLED=false" "$work/darwin-main/home/.zshrc" && grep -qx "export DO_NOT_TRACK=1" "$work/darwin-main/home/.zshrc"'
 if command -v zsh >/dev/null; then
   zhome="$work/zsh-home"
   mkdir -p "$zhome"
@@ -365,6 +366,7 @@ if command -v zsh >/dev/null; then
   # 端末が無いので、.zshrc が決める GPG_TTY は tty の出力の not a tty になる。
   # システムの rc (Ubuntu の /etc/zsh/zshrc の compinit など) の出力を混ぜないように、それは読まない
   equals "darwin-main: ~/.zshrc.local が無くても、.zshrc がエラーを出さずに最後まで読め、GPG_TTY を決める" "$(env -i HOME="$zhome/no-local" PATH=/usr/bin:/bin "$(command -v zsh)" -o no_global_rcs -i -c 'print -r -- $GPG_TTY' </dev/null 2>&1)" "not a tty"
+  equals "darwin-main: .zshrcがT3CODE_TELEMETRY_ENABLEDとDO_NOT_TRACKを設定する" "$(env -i HOME="$zhome/no-local" PATH=/usr/bin:/bin "$(command -v zsh)" -o no_global_rcs -i -c 'print -r -- $T3CODE_TELEMETRY_ENABLED $DO_NOT_TRACK' </dev/null 2>&1)" "false 1"
   equals "darwin-main: .zprofile が ~/.local/bin と mise を PATH の先頭に置く" "$(zsh_in -l -c 'print -r -- ${path[1,3]}')" \
     "$zhome/.local/bin $zhome/go/bin $zhome/.local/share/mise/shims"
   equals "darwin-main: ログインシェルを入れ子にしても、PATH と fpath の項目が重ならない" "$(zsh_in -l -c 'zsh -l -c '\''u=(${(u)path}); f=(${(u)fpath}); print -r -- $(( ${#path} - ${#u} )) $(( ${#fpath} - ${#f} ))'\''')" "0 0"

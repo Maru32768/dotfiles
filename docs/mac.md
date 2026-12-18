@@ -20,7 +20,7 @@ Homebrewを`/opt/homebrew`に入れるApple Siliconのmacで、macOS 15以降だ
 ## シェル
 
 - `~/.zprofile`はHomebrewの環境を読み、`~/.local/bin`、`~/go/bin`、miseのshimsをPATHの先頭に足す。macOSの`/etc/zprofile`がpath_helperでシステムのパスを先頭に並べ直すので、`.zshenv`ではなくここで足す。
-- `~/.zshrc`は対話のシェルの設定、`mise activate`、`GPG_TTY`を持つ。`~/.zshrc.local`があれば最後に読む(`docs/design.md`の「ローカルの設定」)。
+- `~/.zshrc`は対話のシェルの設定、`mise activate`、`GPG_TTY`、テレメトリ無効化の環境変数(`T3CODE_TELEMETRY_ENABLED=false`･`DO_NOT_TRACK=1`)を持つ。`~/.zshrc.local`があれば最後に読む(`docs/design.md`の｢ローカルの設定｣)。
 - 既にある`~/.zprofile`と`~/.zshrc`は、適用すると置き換わる。残したい行は、適用する前に`~/.zshrc.local`に移す。`~/.zprofile`から移した行は、対話のシェルでだけ読まれるようになる。
 
 ## SSHとGPG
@@ -53,6 +53,19 @@ DOTFILES_WORK=1 chezmoi init && chezmoi apply
 - `provision/setup-credentials.sh`は`~/dotfiles`の`remote.origin.pushurl`を`no_push`に設定する(既存の`work = true`端末では1回だけ`git -C ~/dotfiles remote set-url --push origin no_push`を実行する)。
 - `.chezmoiignore`で個人リポ前提の`knowledge-capture`と`frontier-watch`、および管理者権限が要るデスクトップアプリ系のT3 Code･Cua Driver(`60-t3-code.*`･`65-t3-antigravity-hooks.*`･`70-cua-driver.*`)を除外する(`chezmoi`は後から除外した既存ファイルを消さないため、適用済みの業務PCでは`rm -rf ~/.agents/skills/{knowledge-capture,frontier-watch} ~/.claude/skills/{knowledge-capture,frontier-watch}`を手で実行し、`doctor.sh`で確認する)。`packages/Brewfile`には管理者権限を要するGUI caskを入れず、私用macでは`60-t3-code.sh`経由で`brew install --cask t3-code`を導入する。
 - 外部APIへコード片を送るDecision Model Linter(`jev-lint`)は`work = true`環境では使用しない。
+- **業務環境でT3 Codeを使う場合のManaged Policy**: 管理者領域への配置が必要なため`chezmoi`では自動配置せず、雛形を`provision/t3code/work-policy.json`に置いている(テレメトリ･リモート接続･環境リンク･Webhook･ブラウザCookie取込･プレビュートンネル･worktreeコマンド･自動更新･エージェントのブラウザ操作を禁止し、`maxRuntimeMode`を`approval-required`、許可プロバイダを`claudeAgent`･`codex`に制限)。Desktopアプリやバックグラウンドサービスは`~/.zshrc`を読まないことがあるため、業務端末でT3 Codeを使う場合はこのポリシーを配置する(1台につきMDMプロファイルか`policy.json`の片方のみ有効にし、配置後はT3 Codeを再起動する)。
+
+  ```bash
+  t3 policy check ~/dotfiles/provision/t3code/work-policy.json
+  # macOSへ直接配置する場合(管理者権限が必要。Linuxは/etc/t3code/policy.json、WindowsはC:\Program Files\T3Code\policy.json)
+  sudo install -d -m 755 "/Library/Application Support/T3Code"
+  sudo install -m 644 ~/dotfiles/provision/t3code/work-policy.json "/Library/Application Support/T3Code/policy.json"
+  # MDM構成プロファイルを作る場合(IT管理者に配布を依頼するとき)
+  t3 policy templates --policy ~/dotfiles/provision/t3code/work-policy.json ./t3-policy-templates
+  # 再起動後に読み込みを確認
+  t3 policy show
+  ```
+
 - **今後の資格情報引き締めの選択肢**: 現在は上記の`pushurl=no_push`+グローバル`pre-push`フックの中間構成としている。後からさらに資格情報レベルで引き締めるときは、次のどちらかへ移行する。
   - 業務PCから`dotfiles`へpushしない運用にする場合: 個人GitHub用のアカウントSSH鍵(`~/.ssh/github`)を外し、`~/dotfiles`を無認証HTTPSの読取専用にする。
   - 業務PCからも`dotfiles`だけpushしたい場合: アカウントSSH鍵(`~/.ssh/github`)を外し、`Maru32768/dotfiles`単体に権限を絞ったDeploy Key(次点でFine-grained PAT)へ移行する。

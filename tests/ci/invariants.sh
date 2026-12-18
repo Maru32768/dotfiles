@@ -65,9 +65,31 @@ else
   pass "GPG の鍵の指定が揃っている"
 fi
 
-for file in home/.claude-settings.json provision/agent/managed-settings.json provision/research/managed-settings.json packages/winget.json; do
+for file in home/.claude-settings.json provision/agent/managed-settings.json provision/research/managed-settings.json provision/t3code/work-policy.json packages/winget.json; do
   if jq empty "$file" 2>/dev/null; then pass "JSON: $file"; else fail "JSON が壊れている: $file"; fi
 done
+
+if jq -e '
+  .schemaVersion == 1 and
+  (.organization | type == "string" and length > 0) and
+  .settings.enableAgentBrowserAccess == {value: false, locked: true} and
+  .settings.enableProviderUpdateChecks == {value: false, locked: true} and
+  .limits.telemetry == false and
+  .limits.connect == false and
+  .limits.linkedEnvironments == false and
+  .limits.webhookTasks == false and
+  .limits.browserCookieImport == false and
+  .limits.previewTunnel == false and
+  .limits.worktreeLayoutCommands == false and
+  .limits.maxRuntimeMode == "approval-required" and
+  .limits.clients == ["desktop", "local-browser"] and
+  .limits.providers.allowedDrivers == ["claudeAgent", "codex"] and
+  .limits.updates == {mode: "off", allowNightly: false}
+' provision/t3code/work-policy.json >/dev/null 2>&1; then
+  pass "T3 Code業務ポリシーの必須制限が有効"
+else
+  fail "T3 Code業務ポリシーの必須制限が不足または不正(provision/t3code/work-policy.json)"
+fi
 
 # 共通の自作スキルはhome/dot_agents/skills/を正本にし、home/dot_claude/skills/からは1行のincludeテンプレートで展開する
 skill_mirror_errors=""

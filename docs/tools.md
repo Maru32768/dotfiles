@@ -44,6 +44,8 @@ T3 Code CLI(`t3`)は`home/.chezmoidata/t3code.toml`で安定版のバージョ�
 bash ~/dotfiles/provision/update-t3-code.sh --dry-run
 ```
 
+業務PCでT3 Codeを使う場合は、テレメトリ･リモート接続･Cookie取込等を禁止するManaged Policyの雛形(`provision/t3code/work-policy.json`)を検証･配置して利用する(手順は`docs/mac.md`の｢仕事のPC(`work`)｣)。
+
 ## Cua DriverとT3 CodeのMCP連携
 
 T3 Codeは標準の`preview_*`で内蔵ブラウザ操作ができるが、OS全体のComputer Useや普段使いのChrome(ログイン済みセッション)操作･DevToolsデバッグには次の2つを組み合わせる。

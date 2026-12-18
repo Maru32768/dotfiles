@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "organization": "Work",
+  "settings": {
+    "enableAgentBrowserAccess": {
+      "value": false,
+      "locked": true
+    },
+    "enableProviderUpdateChecks": {
+      "value": false,
+      "locked": true
+    }
+  },
+  "limits": {
+    "telemetry": false,
+    "connect": false,
+    "clients": ["desktop", "local-browser"],
+    "linkedEnvironments": false,
+    "webhookTasks": false,
+    "browserCookieImport": false,
+    "previewTunnel": false,
+    "worktreeLayoutCommands": false,
+    "maxRuntimeMode": "approval-required",
+    "providers": {
+      "allowedDrivers": ["claudeAgent", "codex"]
+    },
+    "updates": {
+      "mode": "off",
+      "allowNightly": false
+    }
+  }
+}

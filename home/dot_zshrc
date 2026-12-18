@@ -51,5 +51,7 @@ alias -g C='| pbcopy'
 
 command -v mise >/dev/null && eval "$(mise activate zsh)"
 export GPG_TTY=$(tty)
+export T3CODE_TELEMETRY_ENABLED=false
+export DO_NOT_TRACK=1
 
 if [ -f ~/.zshrc.local ]; then . ~/.zshrc.local; fi
