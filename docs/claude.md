@@ -61,7 +61,7 @@ chezmoi apply   # 反映する
 
 固定したコミットは`provision/update-skills.sh`が、スキルと同じく上流の既定のブランチの最新に上げる。対象は、`source`が`github`で`ref`がコミットのハッシュのマーケットプレイスだけ。週1回のPRにもスキルと並んで出る(`docs/skills.md`の｢更新する｣)。
 
-`modularity@vladikk-modularity`(`vladikk-modularity`)は非商用ライセンス(CC BY-NC-SA 4.0)のため、`work = true`の環境では`claude-shared-settings.json.tmpl`が`enabledPlugins`と`extraKnownMarketplaces`から外す。
+`modularity@vladikk-modularity`(`vladikk-modularity`)は非商用ライセンス(CC BY-NC-SA 4.0)のため、`work = true`の環境では`claude-shared-settings.json.tmpl`が`enabledPlugins`と`extraKnownMarketplaces`から外す。私用から`work = true`へ切り替えた端末では、下の削除コマンドに加えて残骸(`rm -rf ~/.claude/plugins/{cache/vladikk-modularity,marketplaces/vladikk-modularity,data/modularity-vladikk-modularity,.install-manifests/modularity@vladikk-modularity.json}`、追加プロファイルがあるときは各`~/.claude-profiles/<名前>`でも`CLAUDE_CONFIG_DIR`付きの削除コマンドと残骸削除、また`settings.json`に`false`等でキーが残っていれば削除)まで消す(`doctor`がすべて検査する)。
 
 共通の設定からプラグインやマーケットプレイスを消しても、今ある環境からは消えない。マージは`settings.json`にあるキーを消さないため。環境ごとに、次を実行して消す。
 

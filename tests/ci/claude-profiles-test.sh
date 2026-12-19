@@ -199,6 +199,10 @@ printf 'work\n' >"$hw/.config/dotfiles/scope"
 rm -rf "$hw/.claude/skills/knowledge-capture"
 check "残留スキル削除後はwork環境で正常に同期できる" 'run_sync "$hw"'
 check "work環境で同期したプロファイルにはmodularityが入らない" 'jq -e "((.enabledPlugins // {}) | has(\"modularity@vladikk-modularity\") | not) and ((.extraKnownMarketplaces // {}) | has(\"vladikk-modularity\") | not)" "$hw/.claude-profiles/sub1/settings.json"'
+cp "$hw/.config/dotfiles/claude-shared-settings.json" "$hw/clean-shared.json"
+printf '{"enabledPlugins":false}\n' >"$hw/.config/dotfiles/claude-shared-settings.json"
+blocked "work環境でenabledPluginsがfalse型の共通設定は同期を拒否する" 'run_sync "$hw"'
+cp "$hw/clean-shared.json" "$hw/.config/dotfiles/claude-shared-settings.json"
 jq '.enabledPlugins["modularity@vladikk-modularity"] = true' "$hw/.config/dotfiles/claude-shared-settings.json" >"$hw/leaked-shared.json" && mv "$hw/leaked-shared.json" "$hw/.config/dotfiles/claude-shared-settings.json"
 blocked "work環境で共通設定にmodularityが残っていれば同期を拒否する" 'run_sync "$hw"'
 rm -f "$hw/.config/dotfiles/scope"
@@ -215,6 +219,10 @@ printf '{"enabledPlugins":{"ponytail@ponytail":true},"extraKnownMarketplaces":{"
 check "doctor: 他プラグインのみのsettings.jsonは通る" 'no_modularity_in "$hd"'
 printf '{"enabledPlugins":{"modularity@vladikk-modularity":false}}\n' >"$hd/settings.json"
 blocked "doctor: enabledPluginsにmodularityキー(false含む)が残っていれば拒否する" 'no_modularity_in "$hd"'
+printf '{"enabledPlugins":{"modularity@vladikk-modularity":true}}\n{}\n' >"$hd/settings.json"
+blocked "doctor: modularityを含むJSONの後に空オブジェクトを連結しても拒否する" 'no_modularity_in "$hd"'
+printf '{"enabledPlugins":false}\n' >"$hd/settings.json"
+blocked "doctor: enabledPluginsがfalseならfail-closedで拒否する" 'no_modularity_in "$hd"'
 printf '{"extraKnownMarketplaces":{"vladikk-modularity":{}}}\n' >"$hd/settings.json"
 blocked "doctor: extraKnownMarketplacesにvladikk-modularityが残っていれば拒否する" 'no_modularity_in "$hd"'
 printf '{broken' >"$hd/settings.json"
@@ -224,9 +232,15 @@ blocked "doctor: 配列のsettings.jsonはfail-closedで拒否する" 'no_modula
 printf '{}\n' >"$hd/settings.json"
 printf '{"version":2,"plugins":{"modularity@vladikk-modularity":[{}]}}\n' >"$hd/plugins/installed_plugins.json"
 blocked "doctor: installed_plugins.jsonにmodularityが残っていれば拒否する" 'no_modularity_in "$hd"'
+printf '{"version":2,"plugins":{"modularity@vladikk-modularity":[{}]}}\n{"version":2,"plugins":{}}\n' >"$hd/plugins/installed_plugins.json"
+blocked "doctor: installed_plugins.jsonの連結JSONも拒否する" 'no_modularity_in "$hd"'
+printf '{"version":2,"plugins":false}\n' >"$hd/plugins/installed_plugins.json"
+blocked "doctor: installed_plugins.jsonのpluginsがfalseなら拒否する" 'no_modularity_in "$hd"'
 printf '{"version":2,"plugins":{}}\n' >"$hd/plugins/installed_plugins.json"
 printf '{"vladikk-modularity":{}}\n' >"$hd/plugins/known_marketplaces.json"
 blocked "doctor: known_marketplaces.jsonにvladikk-modularityが残っていれば拒否する" 'no_modularity_in "$hd"'
+printf '{"vladikk-modularity":{}}\n{}\n' >"$hd/plugins/known_marketplaces.json"
+blocked "doctor: known_marketplaces.jsonの連結JSONも拒否する" 'no_modularity_in "$hd"'
 printf '{}\n' >"$hd/plugins/known_marketplaces.json"
 check "doctor: 空のplugins管理JSONは通る" 'no_modularity_in "$hd"'
 mkdir -p "$hd/plugins/cache/vladikk-modularity"

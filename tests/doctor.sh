@@ -35,15 +35,30 @@ no_modularity_in() {
   local dir="$1"
   if [ -e "$dir/settings.json" ] || [ -L "$dir/settings.json" ]; then
     [ -f "$dir/settings.json" ] && [ ! -L "$dir/settings.json" ] || return 1
-    jq -e '(type == "object") and ((.enabledPlugins // {}) | type == "object" and (has("modularity@vladikk-modularity") | not)) and ((.extraKnownMarketplaces // {}) | type == "object" and (has("vladikk-modularity") | not))' "$dir/settings.json" >/dev/null 2>&1 || return 1
+    jq -e -n '
+      [inputs]
+      | length == 1
+        and (.[0] | type == "object"
+          and ((if .enabledPlugins == null then {} else .enabledPlugins end) | type == "object" and (has("modularity@vladikk-modularity") | not))
+          and ((if .extraKnownMarketplaces == null then {} else .extraKnownMarketplaces end) | type == "object" and (has("vladikk-modularity") | not)))
+    ' "$dir/settings.json" >/dev/null 2>&1 || return 1
   fi
   if [ -e "$dir/plugins/installed_plugins.json" ] || [ -L "$dir/plugins/installed_plugins.json" ]; then
     [ -f "$dir/plugins/installed_plugins.json" ] && [ ! -L "$dir/plugins/installed_plugins.json" ] || return 1
-    jq -e '(type == "object") and ((.plugins // {}) | type == "object" and (has("modularity@vladikk-modularity") | not))' "$dir/plugins/installed_plugins.json" >/dev/null 2>&1 || return 1
+    jq -e -n '
+      [inputs]
+      | length == 1
+        and (.[0] | type == "object"
+          and ((if .plugins == null then {} else .plugins end) | type == "object" and (has("modularity@vladikk-modularity") | not)))
+    ' "$dir/plugins/installed_plugins.json" >/dev/null 2>&1 || return 1
   fi
   if [ -e "$dir/plugins/known_marketplaces.json" ] || [ -L "$dir/plugins/known_marketplaces.json" ]; then
     [ -f "$dir/plugins/known_marketplaces.json" ] && [ ! -L "$dir/plugins/known_marketplaces.json" ] || return 1
-    jq -e '(type == "object") and (has("vladikk-modularity") | not)' "$dir/plugins/known_marketplaces.json" >/dev/null 2>&1 || return 1
+    jq -e -n '
+      [inputs]
+      | length == 1
+        and (.[0] | type == "object" and (has("vladikk-modularity") | not))
+    ' "$dir/plugins/known_marketplaces.json" >/dev/null 2>&1 || return 1
   fi
   local rel
   for rel in \
