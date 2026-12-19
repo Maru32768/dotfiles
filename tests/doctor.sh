@@ -31,6 +31,33 @@ todo() { printf 'TODO %s\n' "$1"; }
 skip() { printf 'SKIP %s\n' "$1"; }
 check() { if eval "$2" >/dev/null 2>&1; then pass "$1"; else fail "$1"; fi; }
 
+no_modularity_in() {
+  local dir="$1"
+  if [ -e "$dir/settings.json" ] || [ -L "$dir/settings.json" ]; then
+    [ -f "$dir/settings.json" ] && [ ! -L "$dir/settings.json" ] || return 1
+    jq -e '(type == "object") and ((.enabledPlugins // {}) | type == "object" and (has("modularity@vladikk-modularity") | not)) and ((.extraKnownMarketplaces // {}) | type == "object" and (has("vladikk-modularity") | not))' "$dir/settings.json" >/dev/null 2>&1 || return 1
+  fi
+  if [ -e "$dir/plugins/installed_plugins.json" ] || [ -L "$dir/plugins/installed_plugins.json" ]; then
+    [ -f "$dir/plugins/installed_plugins.json" ] && [ ! -L "$dir/plugins/installed_plugins.json" ] || return 1
+    jq -e '(type == "object") and ((.plugins // {}) | type == "object" and (has("modularity@vladikk-modularity") | not))' "$dir/plugins/installed_plugins.json" >/dev/null 2>&1 || return 1
+  fi
+  if [ -e "$dir/plugins/known_marketplaces.json" ] || [ -L "$dir/plugins/known_marketplaces.json" ]; then
+    [ -f "$dir/plugins/known_marketplaces.json" ] && [ ! -L "$dir/plugins/known_marketplaces.json" ] || return 1
+    jq -e '(type == "object") and (has("vladikk-modularity") | not)' "$dir/plugins/known_marketplaces.json" >/dev/null 2>&1 || return 1
+  fi
+  local rel
+  for rel in \
+    "plugins/cache/vladikk-modularity" \
+    "plugins/marketplaces/vladikk-modularity" \
+    "plugins/data/modularity-vladikk-modularity" \
+    "plugins/.install-manifests/modularity@vladikk-modularity.json"; do
+    if [ -e "$dir/$rel" ] || [ -L "$dir/$rel" ]; then
+      return 1
+    fi
+  done
+  return 0
+}
+
 if [ "$host" = mac ]; then
   check "macOS (Apple Silicon)" '[ "$(uname -s)-$(uname -m)" = Darwin-arm64 ]'
   check "Homebrew の一覧 (packages/Brewfile) がすべて入っている" 'HOMEBREW_NO_AUTO_UPDATE=1 brew bundle check --no-upgrade --file "$HOME/dotfiles/packages/Brewfile"'
@@ -98,6 +125,7 @@ check "グローバルGitフックが設定されている" '[ "$(git config --g
 if [ "$work_pc" = true ]; then
   check "work: scopeがworkになっている" '[ "$(tr -d "[:space:]" < ~/.config/dotfiles/scope 2>/dev/null)" = "work" ]'
   check "work: knowledge-captureとfrontier-watchが置かれていない" '[ ! -e ~/.agents/skills/knowledge-capture ] && [ ! -e ~/.claude/skills/knowledge-capture ] && [ ! -e ~/.agents/skills/frontier-watch ] && [ ! -e ~/.claude/skills/frontier-watch ]'
+  check "work: 非商用プラグイン(modularity)が設定･導入されていない" 'no_modularity_in "$HOME/.claude"'
   check "work: dotfilesのpushurlがno_pushになっている" '[ "$(git -C "$HOME/dotfiles" remote get-url --push origin 2>/dev/null)" = "no_push" ]'
   check "work: 個人用リポ(marulabs-knowledge/harness-ledger)が置かれていない" '[ ! -e "$HOME/work/blog/marulabs-knowledge" ] && [ ! -e "$HOME/.local/state/harness/.git" ] && [ ! -e "$HOME/.local/state/harness-work/.git" ]'
 fi
@@ -143,6 +171,7 @@ if [ -d ~/.claude-profiles ] && [ ! -L ~/.claude-profiles ]; then
     check "Claudeプロファイル(${pname}): スキルにシンボリックリンクがない" '[ ! -d "$profile/skills" ] || { found="$(find "$profile/skills" \( -path "$profile/skills/synced" -o -path "$profile/skills/.*" \) -prune -o -type l -print)" && [ -z "$found" ]; }'
     if [ "$work_pc" = true ]; then
       check "Claudeプロファイル(${pname}): work除外スキルが置かれていない" '[ ! -e "$profile/skills/knowledge-capture" ] && [ ! -e "$profile/skills/frontier-watch" ]'
+      check "Claudeプロファイル(${pname}): 非商用プラグイン(modularity)が設定･導入されていない" 'no_modularity_in "$profile"'
     fi
   done
 fi

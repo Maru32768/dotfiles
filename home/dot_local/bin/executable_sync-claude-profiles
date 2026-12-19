@@ -148,6 +148,10 @@ validate_source() {
         return 1
       fi
     done
+    if ! "$jq_bin" -e '((.enabledPlugins // {}) | type == "object" and (has("modularity@vladikk-modularity") | not)) and ((.extraKnownMarketplaces // {}) | type == "object" and (has("vladikk-modularity") | not))' "$shared_file" >/dev/null 2>&1; then
+      printf 'sync-claude-profiles: personal以外の環境(scope=%s)の共通設定に非商用プラグインが残っています(%s)。chezmoi applyで更新してから再実行してください\n' "${scope:-未設定}" "$shared_file" >&2
+      return 1
+    fi
   fi
   return 0
 }

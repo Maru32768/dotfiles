@@ -402,6 +402,14 @@ equals "darwin-work: scopeはwork" "$(cat "$work/darwin-work/home/.config/dotfil
 blocked "darwin-work: knowledge-captureとfrontier-watchを.agents/skillsに置かない" '[ -e "$work/darwin-work/home/.agents/skills/knowledge-capture" ] || [ -e "$work/darwin-work/home/.agents/skills/frontier-watch" ]'
 blocked "darwin-work: knowledge-captureとfrontier-watchを.claude/skillsに置かない" '[ -e "$work/darwin-work/home/.claude/skills/knowledge-capture" ] || [ -e "$work/darwin-work/home/.claude/skills/frontier-watch" ]'
 check "linux-main: 私用ではknowledge-captureとfrontier-watchを置く" '[ -f "$work/linux-main/home/.agents/skills/knowledge-capture/SKILL.md" ] && [ -f "$work/linux-main/home/.agents/skills/frontier-watch/SKILL.md" ]'
+for name in linux-main windows-main linux-desktop darwin-main; do
+  check "$name: 私用ではmodularityプラグインとマーケットプレイスを設定する" 'jq -e ".enabledPlugins[\"modularity@vladikk-modularity\"] == true and .extraKnownMarketplaces[\"vladikk-modularity\"].source.repo == \"vladikk/modularity\"" "$work/$name/home/.claude/settings.json"'
+  if [ "$name" != windows-main ]; then
+    check "$name: 私用のclaude-shared-settings.jsonにmodularityがある" 'jq -e ".enabledPlugins[\"modularity@vladikk-modularity\"] == true and .extraKnownMarketplaces[\"vladikk-modularity\"].source.repo == \"vladikk/modularity\"" "$work/$name/home/.config/dotfiles/claude-shared-settings.json"'
+  fi
+done
+check "darwin-work: workではsettings.jsonからmodularityを除外する" 'jq -e "((.enabledPlugins // {}) | has(\"modularity@vladikk-modularity\") | not) and ((.extraKnownMarketplaces // {}) | has(\"vladikk-modularity\") | not)" "$work/darwin-work/home/.claude/settings.json"'
+check "darwin-work: workではclaude-shared-settings.jsonからmodularityを除外する" 'jq -e "((.enabledPlugins // {}) | has(\"modularity@vladikk-modularity\") | not) and ((.extraKnownMarketplaces // {}) | has(\"vladikk-modularity\") | not)" "$work/darwin-work/home/.config/dotfiles/claude-shared-settings.json"'
 for entry in linux-work-wsl:wsl linux-work-desktop:desktop windows-work:; do
   name="${entry%%:*}"
   mkdir -p "$work/$name/home" "$work/$name/fakehome"
@@ -409,6 +417,10 @@ for entry in linux-work-wsl:wsl linux-work-desktop:desktop windows-work:; do
   equals "$name: DOTFILES_WORK=1 で work が true" "$(data_of "$name" '.work | tojson')" true
   check "$name: PR運用の指示を置く" 'cm "$name" cat "$work/$name/home/.claude/rules/pr.md" | grep -qF -- "--assignee @me"'
   equals "$name: scopeはwork" "$(cm "$name" cat "$work/$name/home/.config/dotfiles/scope")" "work"
+  check "$name: workではsettings.jsonからmodularityを除外する" 'cm "$name" cat "$work/$name/home/.claude/settings.json" | jq -e "((.enabledPlugins // {}) | has(\"modularity@vladikk-modularity\") | not) and ((.extraKnownMarketplaces // {}) | has(\"vladikk-modularity\") | not)"'
+  if [ "$name" != windows-work ]; then
+    check "$name: workではclaude-shared-settings.jsonからmodularityを除外する" 'cm "$name" cat "$work/$name/home/.config/dotfiles/claude-shared-settings.json" | jq -e "((.enabledPlugins // {}) | has(\"modularity@vladikk-modularity\") | not) and ((.extraKnownMarketplaces // {}) | has(\"vladikk-modularity\") | not)"'
+  fi
   check "$name: 環境変数なしで init し直せる" 'init_of "$name"'
   equals "$name: 環境変数なしで init し直しても work が残る" "$(data_of "$name" '.work | tojson')" true
   DOTFILES_WORK=0 init_of "$name" >/dev/null 2>&1
@@ -419,6 +431,7 @@ mkdir -p "$work/linux-legacy/home" "$work/linux-legacy/fakehome"
 printf '[data]\n    profile = "main"\n    host = "wsl"\n    name = "Maru32768"\n    email = "maru32768@gmail.com"\n    signingKey = "78324D99D34D3111"\n' >"$work/linux-legacy/chezmoi.toml"
 check "work がない設定でも適用できる" 'cm linux-legacy apply --exclude scripts,externals'
 blocked "work がない設定では PR運用の指示を置かない" '[ -e "$work/linux-legacy/home/.claude/rules/pr.md" ]'
+check "workがない設定ではmodularityを設定する" 'jq -e ".enabledPlugins[\"modularity@vladikk-modularity\"] == true and .extraKnownMarketplaces[\"vladikk-modularity\"].source.repo == \"vladikk/modularity\"" "$work/linux-legacy/home/.claude/settings.json"'
 
 # --- プロファイル ---
 profile_of() { sed -n 's/^ *profile = "\(.*\)"$/\1/p' "$work/$1/chezmoi.toml"; }

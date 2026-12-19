@@ -59,8 +59,13 @@ setup_home() {
   printf '# ship-task\n' >"$h/.claude/skills/ship-task/SKILL.md"
   printf 'models\n' >"$h/.claude/skills/ship-task/references/models.md"
   printf '%s\n' "$scope" >"$h/.config/dotfiles/scope"
-  jq -n --arg dir "$h/.local/state/review-loop" --slurpfile base "$root/home/.claude-settings.json" '
-    $base[0] * {permissions: {additionalDirectories: [$dir]}}
+  jq -n --arg dir "$h/.local/state/review-loop" --arg scope "$scope" --slurpfile base "$root/home/.claude-settings.json" '
+    ($base[0] * {permissions: {additionalDirectories: [$dir]}})
+    | if $scope != "personal" then
+        del(.enabledPlugins["modularity@vladikk-modularity"], .extraKnownMarketplaces["vladikk-modularity"])
+      else
+        .
+      end
   ' >"$h/.config/dotfiles/claude-shared-settings.json"
 }
 
@@ -160,6 +165,7 @@ if [ -n "$chezmoi" ]; then
   # shellcheck disable=SC2034
   sync_merged="$(jq -S . "$h3/.claude-profiles/eq1/settings.json")"
   check "既存設定マージ結果(保持･配列置換･false上書き･型衝突)がmodify_settings.jsonと完全一致する" '[ "$mod_merged" = "$sync_merged" ]'
+  check "DOTFILES_WORK=1の共通設定同期ではmodularityが除外される" 'jq -e "((.enabledPlugins // {}) | has(\"modularity@vladikk-modularity\") | not) and ((.extraKnownMarketplaces // {}) | has(\"vladikk-modularity\") | not)" "$h3/.claude-profiles/eq1/settings.json"'
 fi
 
 # --- 4. 壊れたJSON･空ファイル･複数JSON連結･配列･nullの拒否と部分適用防止 ---
@@ -192,6 +198,41 @@ check "scopeがpersonal明示ならknowledge-captureを含めて同期できる"
 printf 'work\n' >"$hw/.config/dotfiles/scope"
 rm -rf "$hw/.claude/skills/knowledge-capture"
 check "残留スキル削除後はwork環境で正常に同期できる" 'run_sync "$hw"'
+check "work環境で同期したプロファイルにはmodularityが入らない" 'jq -e "((.enabledPlugins // {}) | has(\"modularity@vladikk-modularity\") | not) and ((.extraKnownMarketplaces // {}) | has(\"vladikk-modularity\") | not)" "$hw/.claude-profiles/sub1/settings.json"'
+jq '.enabledPlugins["modularity@vladikk-modularity"] = true' "$hw/.config/dotfiles/claude-shared-settings.json" >"$hw/leaked-shared.json" && mv "$hw/leaked-shared.json" "$hw/.config/dotfiles/claude-shared-settings.json"
+blocked "work環境で共通設定にmodularityが残っていれば同期を拒否する" 'run_sync "$hw"'
+rm -f "$hw/.config/dotfiles/scope"
+blocked "scope欠落時も共通設定のmodularity残留を拒否する" 'run_sync "$hw"'
+printf 'personal\n' >"$hw/.config/dotfiles/scope"
+check "scopeがpersonal明示ならmodularityを含めて同期できる" 'run_sync "$hw" && jq -e ".enabledPlugins[\"modularity@vladikk-modularity\"] == true" "$hw/.claude-profiles/sub1/settings.json"'
+
+# --- 5-1b. doctor.shのno_modularity_inによる残留･破損検知(fail-closed) ---
+eval "$(sed -n '/^no_modularity_in()/,/^}/p' "$root/tests/doctor.sh")"
+hd="$work/case-doctor-mod"
+mkdir -p "$hd/plugins"
+check "doctor: 空の.claudeディレクトリはmodularity無しと判定する" 'no_modularity_in "$hd"'
+printf '{"enabledPlugins":{"ponytail@ponytail":true},"extraKnownMarketplaces":{"ponytail":{}}}\n' >"$hd/settings.json"
+check "doctor: 他プラグインのみのsettings.jsonは通る" 'no_modularity_in "$hd"'
+printf '{"enabledPlugins":{"modularity@vladikk-modularity":false}}\n' >"$hd/settings.json"
+blocked "doctor: enabledPluginsにmodularityキー(false含む)が残っていれば拒否する" 'no_modularity_in "$hd"'
+printf '{"extraKnownMarketplaces":{"vladikk-modularity":{}}}\n' >"$hd/settings.json"
+blocked "doctor: extraKnownMarketplacesにvladikk-modularityが残っていれば拒否する" 'no_modularity_in "$hd"'
+printf '{broken' >"$hd/settings.json"
+blocked "doctor: 壊れたsettings.jsonはfail-closedで拒否する" 'no_modularity_in "$hd"'
+printf '[1,2]\n' >"$hd/settings.json"
+blocked "doctor: 配列のsettings.jsonはfail-closedで拒否する" 'no_modularity_in "$hd"'
+printf '{}\n' >"$hd/settings.json"
+printf '{"version":2,"plugins":{"modularity@vladikk-modularity":[{}]}}\n' >"$hd/plugins/installed_plugins.json"
+blocked "doctor: installed_plugins.jsonにmodularityが残っていれば拒否する" 'no_modularity_in "$hd"'
+printf '{"version":2,"plugins":{}}\n' >"$hd/plugins/installed_plugins.json"
+printf '{"vladikk-modularity":{}}\n' >"$hd/plugins/known_marketplaces.json"
+blocked "doctor: known_marketplaces.jsonにvladikk-modularityが残っていれば拒否する" 'no_modularity_in "$hd"'
+printf '{}\n' >"$hd/plugins/known_marketplaces.json"
+check "doctor: 空のplugins管理JSONは通る" 'no_modularity_in "$hd"'
+mkdir -p "$hd/plugins/cache/vladikk-modularity"
+blocked "doctor: plugins/cacheにvladikk-modularityディレクトリが残っていれば拒否する" 'no_modularity_in "$hd"'
+rm -rf "$hd/plugins/cache/vladikk-modularity"
+check "doctor: キャッシュ削除後は通る" 'no_modularity_in "$hd"'
 
 # --- 5-2. 大文字小文字違いのSynced除外と改行ファイル名の安全処理 ---
 hc="$work/case-edge-names"

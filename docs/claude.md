@@ -5,7 +5,7 @@ Windows と WSL で同じ設定を使うため、共通部分を chezmoi で管�
 | ファイル | 内容 |
 |---|---|
 | `home/.claude-settings.json` | 共通の設定 (プラグイン、マーケットプレイス、フックなど) |
-| `home/.chezmoitemplates/claude-shared-settings.json.tmpl` | `home/.claude-settings.json`に`review-loop`台帳の`additionalDirectories`を合成する共通テンプレート |
+| `home/.chezmoitemplates/claude-shared-settings.json.tmpl` | `home/.claude-settings.json`に`review-loop`台帳の`additionalDirectories`を合成し、`work = true`では非商用プラグイン(`modularity`)を外す共通テンプレート |
 | `home/dot_claude/modify_settings.json` | 共通の設定を `settings.json` へマージする (chezmoi のテンプレートなので両 OS で動く)。review-loopが台帳を置くディレクトリへの許可も足す(「review-loopの台帳の置き場」) |
 | `home/dot_config/dotfiles/claude-shared-settings.json.tmpl` | 追加プロファイル同期用の共通設定JSON(`~/.config/dotfiles/claude-shared-settings.json`、非Windows･`agent`以外) |
 | `home/dot_local/bin/executable_sync-claude-profiles` | `~/.claude-profiles/<名前>/`配下の追加プロファイルへ正本の4項目を同期するコマンド(`--dry-run`対応) |
@@ -61,6 +61,8 @@ chezmoi apply   # 反映する
 
 固定したコミットは`provision/update-skills.sh`が、スキルと同じく上流の既定のブランチの最新に上げる。対象は、`source`が`github`で`ref`がコミットのハッシュのマーケットプレイスだけ。週1回のPRにもスキルと並んで出る(`docs/skills.md`の｢更新する｣)。
 
+`modularity@vladikk-modularity`(`vladikk-modularity`)は非商用ライセンス(CC BY-NC-SA 4.0)のため、`work = true`の環境では`claude-shared-settings.json.tmpl`が`enabledPlugins`と`extraKnownMarketplaces`から外す。
+
 共通の設定からプラグインやマーケットプレイスを消しても、今ある環境からは消えない。マージは`settings.json`にあるキーを消さないため。環境ごとに、次を実行して消す。
 
 ```bash
@@ -80,7 +82,7 @@ claude plugin marketplace remove <マーケットプレイス>
 | `pstack.md` | pstackプラグイン無効時の`pstack:*`サブエージェント読み替えと`no-comments`の運用ガード | Claude Codeを使う全環境(`agent`以外) |
 
 - `work`が無い設定(`work`ができる前に`chezmoi init`した機械の設定)では、`false`として扱う。
-- `work`が`true`の環境では、個人リポへ書き込む`knowledge-capture`と`frontier-watch`を`.chezmoiignore`で配布除外し、`~/.config/dotfiles/scope`に`work`を書き出す(`docs/mac.md`)。
+- `work`が`true`の環境では、個人リポへ書き込む`knowledge-capture`と`frontier-watch`を`.chezmoiignore`で配布除外し、非商用プラグイン(`modularity@vladikk-modularity`)を共通設定から外し、`~/.config/dotfiles/scope`に`work`を書き出す(`docs/mac.md`)。
 - `work`を`false`に戻しても、すでに置いた`pr.md`は消えない。同様に、既存の`work`端末へ新しく除外を足しても配置済みのスキルは消えない(`chezmoi`は無視するようになったファイルを消さないため)。`doctor.sh`が残留を検査する。
 - `tests/ci/render.sh`は、指示(`CLAUDE.md`と`rules/`)にPLaMo、`op-run`、PR運用が出るかを環境ごとに確かめる。`CLAUDE.md`がどの環境でも同じことと、`work`が無い設定で適用できることも確かめる。
 
@@ -221,7 +223,7 @@ T3 Codeなどで複数のClaudeアカウントを使い分けるとき、追加�
 - 同期する4項目は正本の写しであり、プロファイル側で直接編集･追加した`rules/`や`skills/`は次の同期で上書き･削除される。退避用ディレクトリは`.`で始まる名前にすれば対象外になる。
 - 事前確認は`sync-claude-profiles --dry-run`を使う。
 - 既存`settings.json`が壊れたJSONや空ファイルのとき、または正本･同期先にシンボリックリンクが混入しているときは、そのプロファイルの書き込みを中止してエラーを返す。
-- `work = true`の端末(または`~/.config/dotfiles/scope`が`personal`以外の環境)で正本に除外スキル(`knowledge-capture`･`frontier-watch`)が残っているときは、流出を防ぐため同期を拒否する。
+- `work = true`の端末(または`~/.config/dotfiles/scope`が`personal`以外の環境)で正本に除外スキル(`knowledge-capture`･`frontier-watch`)や非商用プラグインの共通設定(`modularity@vladikk-modularity`)が残っているときは、流出や誤配布を防ぐため同期を拒否する。
 - 強制終了等でロック(`~/.claude-profiles/.sync.lock`)が残った場合は、他の同期プロセスが無いことを確認してから`rmdir ~/.claude-profiles/.sync.lock`で解除する。
 
 ### 新しいプロファイルの追加手順

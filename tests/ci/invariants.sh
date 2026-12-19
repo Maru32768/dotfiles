@@ -70,6 +70,18 @@ for file in home/.claude-settings.json provision/agent/managed-settings.json pro
 done
 
 if jq -e '
+  (.extraKnownMarketplaces // {} | to_entries | all(
+    .value.source.source == "github" and
+    (.value.source.repo | type == "string" and test("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")) and
+    (.value.source.ref | type == "string" and test("^[0-9a-f]{40}$"))
+  ))
+' home/.claude-settings.json >/dev/null 2>&1; then
+  pass "extraKnownMarketplacesがすべて40桁コミットに固定されている"
+else
+  fail "extraKnownMarketplacesに40桁コミット未固定の項目がある(home/.claude-settings.json)"
+fi
+
+if jq -e '
   .schemaVersion == 1 and
   .organization == "Work" and
   .settings.enableAgentBrowserAccess == {value: false, locked: true} and

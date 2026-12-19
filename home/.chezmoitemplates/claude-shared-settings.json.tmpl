@@ -1,4 +1,13 @@
 {{- $shared := include ".claude-settings.json" | fromJson -}}
+{{- /* modularityはCC BY-NC-SA 4.0(非商用)のため業務環境には配らない */ -}}
+{{- if get . "work" | default false -}}
+{{-   if hasKey $shared "enabledPlugins" -}}
+{{-     $_ := unset (get $shared "enabledPlugins") "modularity@vladikk-modularity" -}}
+{{-   end -}}
+{{-   if hasKey $shared "extraKnownMarketplaces" -}}
+{{-     $_ := unset (get $shared "extraKnownMarketplaces") "vladikk-modularity" -}}
+{{-   end -}}
+{{- end -}}
 {{- /* review-loopの台帳の置き場。絶対パスにする理由はdocs/claude.md */ -}}
 {{- $shared = mergeOverwrite $shared (dict "permissions" (dict "additionalDirectories" (list (printf "%s/.local/state/review-loop" .chezmoi.homeDir)))) -}}
 {{ $shared | toPrettyJson "  " }}

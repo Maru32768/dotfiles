@@ -17,6 +17,44 @@ function Check([string]$Name, [scriptblock]$Test) {
     if ($ok) { Pass $Name } else { Fail $Name }
 }
 
+function Test-NoModularity([string]$ClaudeDir) {
+    $settingsPath = Join-Path $ClaudeDir 'settings.json'
+    if (Test-Path -LiteralPath $settingsPath) {
+        $item = Get-Item -LiteralPath $settingsPath -Force
+        if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $item.PSIsContainer) { return $false }
+        $cfg = Get-Content -Raw -LiteralPath $settingsPath | ConvertFrom-Json
+        if ($cfg -isnot [System.Management.Automation.PSCustomObject]) { return $false }
+        if ($null -ne $cfg.PSObject.Properties['enabledPlugins'] -and $null -ne $cfg.enabledPlugins) {
+            if ($cfg.enabledPlugins -isnot [System.Management.Automation.PSCustomObject] -or $null -ne $cfg.enabledPlugins.PSObject.Properties['modularity@vladikk-modularity']) { return $false }
+        }
+        if ($null -ne $cfg.PSObject.Properties['extraKnownMarketplaces'] -and $null -ne $cfg.extraKnownMarketplaces) {
+            if ($cfg.extraKnownMarketplaces -isnot [System.Management.Automation.PSCustomObject] -or $null -ne $cfg.extraKnownMarketplaces.PSObject.Properties['vladikk-modularity']) { return $false }
+        }
+    }
+    $installedPath = Join-Path $ClaudeDir 'plugins\installed_plugins.json'
+    if (Test-Path -LiteralPath $installedPath) {
+        $item = Get-Item -LiteralPath $installedPath -Force
+        if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $item.PSIsContainer) { return $false }
+        $inst = Get-Content -Raw -LiteralPath $installedPath | ConvertFrom-Json
+        if ($inst -isnot [System.Management.Automation.PSCustomObject]) { return $false }
+        if ($null -ne $inst.PSObject.Properties['plugins'] -and $null -ne $inst.plugins) {
+            if ($inst.plugins -isnot [System.Management.Automation.PSCustomObject] -or $null -ne $inst.plugins.PSObject.Properties['modularity@vladikk-modularity']) { return $false }
+        }
+    }
+    $knownPath = Join-Path $ClaudeDir 'plugins\known_marketplaces.json'
+    if (Test-Path -LiteralPath $knownPath) {
+        $item = Get-Item -LiteralPath $knownPath -Force
+        if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $item.PSIsContainer) { return $false }
+        $known = Get-Content -Raw -LiteralPath $knownPath | ConvertFrom-Json
+        if ($known -isnot [System.Management.Automation.PSCustomObject]) { return $false }
+        if ($null -ne $known.PSObject.Properties['vladikk-modularity']) { return $false }
+    }
+    foreach ($rel in 'plugins\cache\vladikk-modularity', 'plugins\marketplaces\vladikk-modularity', 'plugins\data\modularity-vladikk-modularity', 'plugins\.install-manifests\modularity@vladikk-modularity.json') {
+        if (Test-Path -LiteralPath (Join-Path $ClaudeDir $rel)) { return $false }
+    }
+    return $true
+}
+
 foreach ($tool in 'git', 'gpg', 'mise', 'winget', 'pwsh') {
     Check "command: $tool" { Get-Command $tool -ErrorAction Stop }
 }
@@ -196,6 +234,9 @@ if ($isWork) {
         -not (Test-Path -LiteralPath (Join-Path $HOME '.claude\skills\knowledge-capture')) -and
         -not (Test-Path -LiteralPath (Join-Path $HOME '.agents\skills\frontier-watch')) -and
         -not (Test-Path -LiteralPath (Join-Path $HOME '.claude\skills\frontier-watch'))
+    }
+    Check 'work: modularity plugin excluded' {
+        Test-NoModularity (Join-Path $HOME '.claude')
     }
     Check 'work: dotfiles pushurl is no_push' {
         ((& git -C (Join-Path $HOME 'dotfiles') remote get-url --push origin 2>$null | Out-String).Trim()) -eq 'no_push'

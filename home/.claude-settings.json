@@ -5,7 +5,8 @@
     "ponytail@ponytail": true,
     "claude-security@claude-plugins-official": true,
     "pstack@pstack-claude": false,
-    "ronny@mcode-stack": true
+    "ronny@mcode-stack": true,
+    "modularity@vladikk-modularity": true
   },
   "env": {
     "PONYTAIL_SUBAGENT_MATCHER": "^(implement|impl|coder|worker)"
@@ -24,6 +25,14 @@
         "source": "github",
         "repo": "MiniMax-AI/mcode-stack",
         "ref": "0db1b4fb3b6270e173080d87b72c28516b299ddd"
+      },
+      "autoUpdate": true
+    },
+    "vladikk-modularity": {
+      "source": {
+        "source": "github",
+        "repo": "vladikk/modularity",
+        "ref": "bcdca9a595764b9aa88d5d8d6020f52e7f5f1f52"
       },
       "autoUpdate": true
     }
