@@ -50,7 +50,7 @@ bash ~/dotfiles/provision/update-t3-code.sh --dry-run
 
 T3 Codeは標準の`preview_*`で内蔵ブラウザ操作ができるが、OS全体のComputer Useや普段使いのChrome(ログイン済みセッション)操作･DevToolsデバッグには次の2つを組み合わせる。
 
-- **Cua Driver(`cua-driver`)**: `home/.chezmoidata/cua_driver.toml`で版固定し、`home/run_onchange_after_70-cua-driver.{sh,ps1}.tmpl`が私用GUI環境(Windows･macOS･Linux `desktop`)へ公式インストーラー(SHA256SUMS検証付き)で導入する(`wsl`･`agent`･`research`･`work = true`には入れない)。`chezmoi`管理の各種エージェント設定を書き換えないよう`CUA_DRIVER_NO_CONNECT=1`で入れ、テレメトリを無効化する。T3 Codeからは`t3_mcp_server_update`で`cua-driver mcp`を登録して全プロバイダ共通で使う
+- **Cua Driver(`cua-driver`)**: `home/.chezmoidata/cua_driver.toml`で版固定し、`home/run_onchange_after_70-cua-driver.{sh,ps1}.tmpl`が私用GUI環境(Windows･macOS･Linux `desktop`)へ公式インストーラー(SHA256SUMS検証付き)で導入する(`wsl`･`agent`･`research`･`work = true`には入れない)。`chezmoi`管理の各種エージェント設定を書き換えないよう`CUA_DRIVER_NO_CONNECT=1`で入れ、テレメトリを無効化する。T3 Codeからは`t3_mcp_server_update`で`cua-driver mcp`を登録して全プロバイダ共通で使う。いつ使うかは、エージェントへの指示(`~/.claude/rules/cua-driver.md`とCodex･Antigravityの`AGENTS.md`、`docs/claude.md`の｢環境で変わる指示｣)に書く
 - **`chrome-devtools-mcp`**: Chrome 144以降の`chrome://inspect/#remote-debugging`(｢Allow remote debugging for this browser instance｣を有効化)に対し、T3 CodeのMCPサーバーとして`npx -y chrome-devtools-mcp@latest --autoConnect --no-usage-statistics`を登録する。WSL(`dev`)側のスレッドからWindowsのChromeへ繋ぐため、`home/dot_wslconfig`に`networkingMode=mirrored`を入れている(WSL側T3環境では`--userDataDir "/mnt/c/Users/<Windowsユーザー>/AppData/Local/Google/Chrome/User Data"`を併記する)
 
 ## プロジェクトの mise.lock

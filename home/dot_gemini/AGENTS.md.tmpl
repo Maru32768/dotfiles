@@ -1,1 +1,4 @@
 {{- include ".agent-instructions.md" -}}
+{{- $cua := includeTemplate "cua-driver.md.tmpl" . -}}
+{{- if $cua }}
+{{ $cua }}{{ end -}}

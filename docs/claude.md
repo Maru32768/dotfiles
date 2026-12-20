@@ -13,6 +13,7 @@ Windows と WSL で同じ設定を使うため、共通部分を chezmoi で管�
 | `home/.agent-instructions.md` | Claude Code(`~/.claude/CLAUDE.md`)、Codex(`~/.codex/AGENTS.md`)、Antigravity(`~/.gemini/AGENTS.md`と`~/.gemini/config/AGENTS.md`)で共有するユーザー全体の指示の正本。dotfilesでの設定管理、日本語の表記、タスクの進め方、コードコメント、コミットとレビューの決まり、技術的な知見の記録を提案する決まりを書く。`agent`には置かない |
 | `home/dot_claude/CLAUDE.md.tmpl` | `home/.agent-instructions.md`を展開し、末尾に`@~/.claude/pstack-models.md`を足す |
 | `home/dot_claude/rules/` | 環境で変わる指示(「環境で変わる指示」)。`agent`には置かない |
+| `home/.chezmoitemplates/cua-driver.md.tmpl` | Cua Driverの使い方の指示。Cua Driverを入れる環境でだけ中身を出し、`rules/cua-driver.md`とCodex･Antigravityの`AGENTS.md`の末尾に展開する(「環境で変わる指示」) |
 | `home/dot_claude/pstack-models.md` | pstack のロールごとのモデル。`/setup-pstack` が書き、`CLAUDE.md` の `@` 行で読み込む |
 | `home/dot_claude/skills/` | 自作のスキルのClaude Code側。共通のスキルは`home/dot_agents/skills/`から`include`で展開し、Claude Code専用(`usage-cap`)だけここに直接置く(`docs/skills.md`) |
 | `home/.hooks-src/block-signing-bypass/` | 署名の回避を止めるフック(Go) |
@@ -80,11 +81,13 @@ claude plugin marketplace remove <マーケットプレイス>
 | `secrets.md` | APIキーを`op-run`で渡す決まり(`docs/secrets.md`) | mac以外 |
 | `pr.md` | PRの作り方と、レビューコメントへの返信の決まり | chezmoiのデータで`work`が`true`の機械(`docs/mac.md`) |
 | `pstack.md` | pstackプラグイン無効時の`pstack:*`サブエージェント読み替えと`no-comments`の運用ガード | Claude Codeを使う全環境(`agent`以外) |
+| `cua-driver.md` | Cua Driverでデスクトップアプリを操作するときの決まり(`docs/tools.md`) | Cua Driverを入れる環境(`70-cua-driver.*`を実行する環境)。`.chezmoiignore`ではなく、`home/.chezmoitemplates/cua-driver.md.tmpl`の条件で決め、空になった環境ではchezmoiがファイルを置かない |
 
 - `work`が無い設定(`work`ができる前に`chezmoi init`した機械の設定)では、`false`として扱う。
 - `work`が`true`の環境では、個人リポへ書き込む`knowledge-capture`と`frontier-watch`を`.chezmoiignore`で配布除外し、非商用プラグイン(`modularity@vladikk-modularity`)を共通設定から外し、`~/.config/dotfiles/scope`に`work`を書き出す(`docs/mac.md`)。
 - `work`を`false`に戻しても、すでに置いた`pr.md`は消えない。同様に、既存の`work`端末へ新しく除外を足しても配置済みのスキルは消えない(`chezmoi`は無視するようになったファイルを消さないため)。`doctor.sh`が残留を検査する。
-- `tests/ci/render.sh`は、指示(`CLAUDE.md`と`rules/`)にPLaMo、`op-run`、PR運用が出るかを環境ごとに確かめる。`CLAUDE.md`がどの環境でも同じことと、`work`が無い設定で適用できることも確かめる。
+- CodexとAntigravityには`rules/`にあたる仕組みが無い。Cua Driverの指示だけは、`AGENTS.md`の末尾にも足す。
+- `tests/ci/render.sh`は、指示(`CLAUDE.md`と`rules/`)にPLaMo、`op-run`、PR運用、Cua Driverが出るかを環境ごとに確かめる。Cua Driverの指示が`70-cua-driver.*`を実行する環境にだけ置かれることと、Codex･Antigravityの`AGENTS.md`が共通の指示にCua Driverの指示を足したものであることも確かめる。`CLAUDE.md`がどの環境でも同じことと、`work`が無い設定で適用できることも確かめる。
 
 ## compact
 

@@ -1,0 +1,11 @@
+{{- /* 70-cua-driver.*を実行する環境(.chezmoiignore)と揃える。空になった指示のファイルはchezmoiが置かない */ -}}
+{{- if and (ne (get . "host" | default "") "wsl") (ne .profile "agent") (not (get . "work" | default false)) -}}
+# デスクトップアプリの操作(Cua Driver)
+
+このPCにはCua Driver(`cua-driver`)が入っていて、デスクトップアプリのUIを読み、裏で操作できる(`~/dotfiles/docs/tools.md`)。
+
+- 使うのは、ネイティブのアプリ(Electronアプリ、T3 Codeなど)を動かして確かめるときと、利用者が頼んだとき。Webページはブラウザのツール(T3 Codeでは`preview_*`)で扱う
+- MCPのツール(`cua-driver`サーバー)が無いときは、CLIの`cua-driver call <ツール> '<JSON>'`で同じツールを呼べる。呼べないときは`cua-driver status`でデーモンを確かめ、止まっていれば`cua-driver serve`を裏で起動する
+- 利用者のアプリの文書や設定を変える操作、送信、購入は、頼まれたときだけする。確かめるために開いたアプリは、終わったら閉じる
+- macでは画面収録とアクセシビリティの許可が要る。足りなければ、利用者に`cua-driver permissions grant`を頼む
+{{ end -}}

@@ -63,6 +63,8 @@ prepare() {
 
 scripts_of() { cm "$1" managed --include scripts | sort | paste -sd ' ' -; }
 files_of() { (cd "$work/$1/home" && find . ! -type d | sed 's|^\./||' | sort | paste -sd ' ' -); }
+# CodexとAntigravityには~/.claude/rulesが無いので、Cua Driverの指示はAGENTS.mdの末尾に足す
+agents_md() { cat "$root/home/.agent-instructions.md"; [ ! -f "$work/$1/home/.claude/rules/cua-driver.md" ] || { echo; cat "$work/$1/home/.claude/rules/cua-driver.md"; }; }
 
 # Codex が書いた設定が、マージの後も残ることを確かめるための既存の内容
 mkdir -p "$work/windows-main/home/.codex"
@@ -138,7 +140,7 @@ for name in linux-main windows-main darwin-main; do
   check "$name: Antigravityのhooks.jsonにタイムアウト補完のフックがある" 'jq -e ".\"ensure-command-timeout\".PreToolUse[0] | .matcher == \"run_command\" and (.hooks[0].command | test(\"ensure-command-timeout\"))" "$work/$name/home/.gemini/config/hooks.json"'
   check "$name: Antigravityのhooks.jsonにjigu-guardのフックがある" 'jq -e "(.\"jigu-guard\".PreToolUse[0] | .matcher == \"run_command\" and (.hooks[0].command | test(\"jigu-guard\"))) and (.\"jigu-guard\".PreInvocation[0].command | test(\"jigu-guard\"))" "$work/$name/home/.gemini/config/hooks.json"'
   check "$name: Antigravityのhooks.jsonに日本語の表記のフックがある" 'jq -e "(.\"ja-style\".PostToolUse[0] | (.matcher | test(\"edit_file\")) and (.hooks[0].command | test(\"ja-style\"))) and (.\"ja-style\".PreInvocation[0].command | test(\"ja-style\"))" "$work/$name/home/.gemini/config/hooks.json"'
-  check "$name: AntigravityのAGENTS.mdが共通の指示と一致" 'cmp -s "$work/$name/home/.gemini/AGENTS.md" "$root/home/.agent-instructions.md" && cmp -s "$work/$name/home/.gemini/config/AGENTS.md" "$root/home/.agent-instructions.md"'
+  check "$name: AntigravityのAGENTS.mdが共通の指示に環境で変わる指示を足したもの" 'agents_md "$name" | cmp -s - "$work/$name/home/.gemini/AGENTS.md" && agents_md "$name" | cmp -s - "$work/$name/home/.gemini/config/AGENTS.md"'
   check "$name: 共通の自作スキルが.agents/skillsと.claude/skillsに同じ内容で置かれる" '(
     count=0
     while IFS= read -r rel; do
@@ -158,7 +160,7 @@ for name in linux-main windows-main darwin-main; do
   check "$name: Codexのhooks.jsonにjigu-guardのフックがある" 'jq -e "(.hooks.SessionStart[1].hooks[0].command | test(\"jigu-guard\")) and (.hooks.PreToolUse[1] | .matcher == \"Bash\" and (.hooks[0].command | test(\"jigu-guard\")))" "$work/$name/home/.codex/hooks.json"'
   check "$name: Codexのhooks.jsonに署名回避のフックがある" 'jq -e ".hooks.PreToolUse[0] | .matcher == \"Bash|apply_patch\" and (.hooks[0].command | test(\"block-signing-bypass\"))" "$work/$name/home/.codex/hooks.json"'
   check "$name: Codexのhooks.jsonに日本語の表記のフックがある" 'jq -e ".hooks.PostToolUse[0] | .matcher == \"apply_patch\" and (.hooks[0].command | test(\"ja-style\"))" "$work/$name/home/.codex/hooks.json"'
-  check "$name: CodexのAGENTS.mdが共通の指示と一致" 'cmp -s "$work/$name/home/.codex/AGENTS.md" "$root/home/.agent-instructions.md"'
+  check "$name: CodexのAGENTS.mdが共通の指示に環境で変わる指示を足したもの" 'agents_md "$name" | cmp -s - "$work/$name/home/.codex/AGENTS.md"'
 done
 check "windows-main: Codexのhooks.jsonはcmd.exe経由で.exeを呼ぶ" 'jq -e "(.hooks.PreToolUse[0].hooks[0].command | startswith(\"cmd.exe /c \\\"\") and endswith(\"\\\\.agents\\\\hooks\\\\block-signing-bypass.exe\\\"\")) and (.hooks.PreToolUse[1].hooks[0].command | startswith(\"cmd.exe /c \\\"\") and endswith(\"\\\\.agents\\\\hooks\\\\jigu-guard.exe\\\"\")) and (.hooks.PostToolUse[0].hooks[0].command | startswith(\"cmd.exe /c \\\"\") and endswith(\"\\\\.agents\\\\hooks\\\\ja-style.exe\\\"\"))" "$work/windows-main/home/.codex/hooks.json"'
 check "windows-main: Antigravityのhooks.jsonは.exeを呼ぶ" 'jq -e "(.\"block-signing-bypass\".PreToolUse[0].hooks[0].command | startswith(\"\\\"\") and endswith(\"\\\\.agents\\\\hooks\\\\block-signing-bypass.exe\\\"\")) and (.\"ensure-command-timeout\".PreToolUse[0].hooks[0].command | startswith(\"\\\"\") and endswith(\"\\\\.agents\\\\hooks\\\\ensure-command-timeout.exe\\\"\")) and (.\"jigu-guard\".PreToolUse[0].hooks[0].command | startswith(\"\\\"\") and endswith(\"\\\\.agents\\\\hooks\\\\jigu-guard.exe\\\"\")) and (.\"ja-style\".PostToolUse[0].hooks[0].command | startswith(\"\\\"\") and endswith(\"\\\\.agents\\\\hooks\\\\ja-style.exe\\\"\"))" "$work/windows-main/home/.gemini/config/hooks.json"'
@@ -263,15 +265,19 @@ for ssh_env in linux-main darwin-main; do
 done
 
 # --- Claude への指示 (CLAUDE.md と ~/.claude/rules、docs/claude.md) ---
-topics_of() { cat "$work/$1/home/.claude/CLAUDE.md" "$work/$1/home/.claude/rules/"*.md 2>/dev/null | grep -oF -e PLaMo -e op-run -e '--assignee @me' | LC_ALL=C sort -u | paste -sd, -; }
-equals "windows-main: Claude への指示に出る話題" "$(topics_of windows-main)" "PLaMo,op-run"
+topics_of() { cat "$work/$1/home/.claude/CLAUDE.md" "$work/$1/home/.claude/rules/"*.md 2>/dev/null | grep -oF -e PLaMo -e op-run -e '--assignee @me' -e 'Cua Driver' | LC_ALL=C sort -u | paste -sd, -; }
+equals "windows-main: Claude への指示に出る話題" "$(topics_of windows-main)" "Cua Driver,PLaMo,op-run"
 equals "linux-main: Claude への指示に出る話題" "$(topics_of linux-main)" "op-run"
-equals "darwin-main: Claude への指示に出る話題" "$(topics_of darwin-main)" ""
+equals "darwin-main: Claude への指示に出る話題" "$(topics_of darwin-main)" "Cua Driver"
 equals "darwin-work: Claude への指示に出る話題" "$(topics_of darwin-work)" "--assignee @me"
 # 話題の検査は CLAUDE.md と rules を区別しないので、環境で変わる文が CLAUDE.md に入ったことはここで捕まえる
 check "CLAUDE.md はどの環境でも同じ" 'c="$work/linux-main/home/.claude/CLAUDE.md"; cmp -s "$c" "$work/windows-main/home/.claude/CLAUDE.md" && cmp -s "$c" "$work/linux-desktop/home/.claude/CLAUDE.md" && cmp -s "$c" "$work/darwin-main/home/.claude/CLAUDE.md" && cmp -s "$c" "$work/darwin-work/home/.claude/CLAUDE.md"'
 for name in linux-main windows-main linux-desktop darwin-main darwin-work; do
   check "$name: pstack読み替えルールを置く" '[ -f "$work/$name/home/.claude/rules/pstack.md" ]'
+done
+for name in linux-main linux-agent linux-desktop windows-main darwin-main darwin-work; do
+  case " $(scripts_of "$name") " in *" 70-cua-driver."*) want=1 ;; *) want=0 ;; esac
+  equals "$name: Cua Driverの指示は、Cua Driverを入れる環境にだけ置く" "$([ -f "$work/$name/home/.claude/rules/cua-driver.md" ] && echo 1 || echo 0)" "$want"
 done
 blocked "linux-agent: pstack読み替えルールを置かない" '[ -e "$work/linux-agent/home/.claude/rules/pstack.md" ]'
 
@@ -299,8 +305,8 @@ equals "linux-desktop: host" "$(data_of linux-desktop .host)" desktop
 equals "linux-main: host" "$(data_of linux-main .host)" wsl
 equals "windows-main: host と、WSL と同じ鍵" "$(data_of windows-main '.host + " " + .signingKey')" "windows 78324D99D34D3111"
 # linux-main の review-loop の台帳は、上で置いたもの
-equals "linux-desktop: 置かれるファイルは linux-main から WSLg の設定を除き、PLaMo のサービスを足したもの" "$(files_of linux-desktop)" \
-  "$({ files_of linux-main | tr ' ' '\n' | grep -vxE '\.config/environment\.d/wslg\.conf|\.local/state/review-loop/repo/branch/ledger\.md'; echo .config/systemd/user/plamo-server.service; } | sort | paste -sd ' ' -)"
+equals "linux-desktop: 置かれるファイルは linux-main から WSLg の設定を除き、PLaMo のサービスと Cua Driver の指示を足したもの" "$(files_of linux-desktop)" \
+  "$({ files_of linux-main | tr ' ' '\n' | grep -vxE '\.config/environment\.d/wslg\.conf|\.local/state/review-loop/repo/branch/ledger\.md'; printf '%s\n' .config/systemd/user/plamo-server.service .claude/rules/cua-driver.md; } | sort | paste -sd ' ' -)"
 check "linux-desktop: plamo-server は既定で 127.0.0.1 だけで待ち受け、CORS を localhost に絞る" 's="$work/linux-desktop/home/.config/systemd/user/plamo-server.service"; [ "$(grep "^Environment=" "$s")" = "Environment=PLAMO_HOST=127.0.0.1" ] && grep -qx "EnvironmentFile=-%h/.config/plamo-server.env" "$s" && grep -qF -- "--host \${PLAMO_HOST} --port 8077 --cors-origins localhost --no-cors-credentials" "$s"'
 blocked "linux-main と windows-main と darwin-main: PLaMo のサービスがない" '[ -e "$work/linux-main/home/.config/systemd" ] || [ -e "$work/windows-main/home/.config/systemd" ] || [ -e "$work/darwin-main/home/.config/systemd" ]'
 llama_service="$(grep -oE 'llama\.cpp\[[^]]*\]@b[0-9]+' "$root"/home/dot_config/systemd/user/plamo-server.service | grep -oE 'b[0-9]+$')"
