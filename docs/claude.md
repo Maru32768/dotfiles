@@ -13,7 +13,7 @@ Windows と WSL で同じ設定を使うため、共通部分を chezmoi で管�
 | `home/.agent-instructions.md` | Claude Code(`~/.claude/CLAUDE.md`)、Codex(`~/.codex/AGENTS.md`)、Antigravity(`~/.gemini/AGENTS.md`と`~/.gemini/config/AGENTS.md`)で共有するユーザー全体の指示の正本。dotfilesでの設定管理、日本語の表記、タスクの進め方、コードコメント、コミットとレビューの決まり、技術的な知見の記録を提案する決まりを書く。`agent`には置かない |
 | `home/dot_claude/CLAUDE.md.tmpl` | `home/.agent-instructions.md`を展開し、末尾に`@~/.claude/pstack-models.md`を足す |
 | `home/dot_claude/rules/` | 環境で変わる指示(「環境で変わる指示」)。`agent`には置かない |
-| `home/.chezmoitemplates/cua-driver.md.tmpl` | Cua Driverの使い方の指示。Cua Driverを入れる環境でだけ中身を出し、`rules/cua-driver.md`とCodex･Antigravityの`AGENTS.md`の末尾に展開する(「環境で変わる指示」) |
+| `home/.chezmoitemplates/cua-driver.md.tmpl` | Cua Driverの使い方の指示。Cua Driverを入れる環境でだけ中身を出し、`rules/cua-driver.md`とCodex･Antigravityの`AGENTS.md`の末尾に展開する(｢環境で変わる指示｣) |
 | `home/dot_claude/pstack-models.md` | pstack のロールごとのモデル。`/setup-pstack` が書き、`CLAUDE.md` の `@` 行で読み込む |
 | `home/dot_claude/skills/` | 自作のスキルのClaude Code側。共通のスキルは`home/dot_agents/skills/`から`include`で展開し、Claude Code専用(`usage-cap`)だけここに直接置く(`docs/skills.md`) |
 | `home/.hooks-src/block-signing-bypass/` | 署名の回避を止めるフック(Go) |
@@ -73,7 +73,7 @@ claude plugin marketplace remove <マーケットプレイス>
 
 ## 環境で変わる指示
 
-`CLAUDE.md`はどの環境でも同じ中身にし、環境で変わる指示は話題ごとのファイルにして`home/dot_claude/rules/`に置く。Claude Codeは`~/.claude/rules/`の`.md`も、`CLAUDE.md`と同じくユーザー全体の指示として読む。どのファイルをどの環境に置くかは`home/.chezmoiignore`で決める。
+`CLAUDE.md`はどの環境でも同じ中身にし、環境で変わる指示は話題ごとのファイルにして`home/dot_claude/rules/`に置く。Claude Codeは`~/.claude/rules/`の`.md`も、`CLAUDE.md`と同じくユーザー全体の指示として読む。どのファイルをどの環境に置くかは、`cua-driver.md`のほかは`home/.chezmoiignore`で決める。
 
 | ファイル | 内容 | 置く環境 |
 |---|---|---|
@@ -81,7 +81,7 @@ claude plugin marketplace remove <マーケットプレイス>
 | `secrets.md` | APIキーを`op-run`で渡す決まり(`docs/secrets.md`) | mac以外 |
 | `pr.md` | PRの作り方と、レビューコメントへの返信の決まり | chezmoiのデータで`work`が`true`の機械(`docs/mac.md`) |
 | `pstack.md` | pstackプラグイン無効時の`pstack:*`サブエージェント読み替えと`no-comments`の運用ガード | Claude Codeを使う全環境(`agent`以外) |
-| `cua-driver.md` | Cua Driverでデスクトップアプリを操作するときの決まり(`docs/tools.md`) | Cua Driverを入れる環境(`70-cua-driver.*`を実行する環境)。`.chezmoiignore`ではなく、`home/.chezmoitemplates/cua-driver.md.tmpl`の条件で決め、空になった環境ではchezmoiがファイルを置かない |
+| `cua-driver.md` | Cua Driverでデスクトップアプリを操作するときの決まり(`docs/tools.md`) | Cua Driverを入れる環境(`70-cua-driver.*`を実行する環境)。`.chezmoiignore`ではなく、`home/.chezmoitemplates/cua-driver.md.tmpl`の条件で決める。中身が空になる環境では、chezmoiはファイルを置かず、既にあれば消す |
 
 - `work`が無い設定(`work`ができる前に`chezmoi init`した機械の設定)では、`false`として扱う。
 - `work`が`true`の環境では、個人リポへ書き込む`knowledge-capture`と`frontier-watch`を`.chezmoiignore`で配布除外し、非商用プラグイン(`modularity@vladikk-modularity`)を共通設定から外し、`~/.config/dotfiles/scope`に`work`を書き出す(`docs/mac.md`)。
