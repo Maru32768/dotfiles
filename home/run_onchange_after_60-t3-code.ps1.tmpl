@@ -3,6 +3,17 @@
 # version: {{ .t3code.version }}
 $ErrorActionPreference = 'Stop'
 
+# chezmoi started from a PowerShell 7 terminal hands this Windows PowerShell 5.1
+# pwsh's PSModulePath, so autoload picks pwsh's Core-only Microsoft.PowerShell.Utility
+# and the upstream installer's Get-FileHash is "not recognized".
+if ($PSVersionTable.PSEdition -eq 'Desktop') {
+    $desktopModules = Join-Path $PSHOME 'Modules'
+    $modulePaths = @($desktopModules) + @(($env:PSModulePath -split ';') | Where-Object {
+            $_ -and ($_ -notmatch '\\PowerShell\\|\\Microsoft\.PowerShell_') -and ($_.TrimEnd('\') -ne $desktopModules.TrimEnd('\'))
+        })
+    $env:PSModulePath = $modulePaths -join ';'
+}
+
 $version = {{ .t3code.version | quote }}
 $marker = Join-Path $HOME ".t3\runtime\versions\$version\.install-complete"
 $t3Cmd = Join-Path $HOME '.local\bin\t3.cmd'
