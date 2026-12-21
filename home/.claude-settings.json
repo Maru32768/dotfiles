@@ -38,6 +38,7 @@
     }
   },
   "autoUpdatesChannel": "latest",
+  "attribution": false,
   "tui": "fullscreen",
   "inputNeededNotifEnabled": true,
   "agentPushNotifEnabled": true,
