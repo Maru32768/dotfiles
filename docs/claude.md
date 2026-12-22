@@ -80,7 +80,7 @@ claude plugin marketplace remove <マーケットプレイス>
 | `plamo.md` | PLaMo 3 Translateの使い方(`docs/tools.md`) | Windowsだけ。WSLのLinuxのプロセスはNATのネットワークで動くので、Windowsの`127.0.0.1`で待ち受けるサーバーに届かない |
 | `secrets.md` | APIキーを`op-run`で渡す決まり(`docs/secrets.md`) | mac以外 |
 | `pr.md` | PRの作り方と、レビューコメントへの返信の決まり | chezmoiのデータで`work`が`true`の機械(`docs/mac.md`) |
-| `pstack.md` | pstackプラグイン無効時の`pstack:*`サブエージェント読み替えと`no-comments`の運用ガード | Claude Codeを使う全環境(`agent`以外) |
+| `pstack.md` | pstackプラグイン無効時の`pstack:*`サブエージェント読み替え | Claude Codeを使う全環境(`agent`以外) |
 | `cua-driver.md` | Cua Driverでデスクトップアプリを操作するときの決まり(`docs/tools.md`) | Cua Driverを入れる環境(`70-cua-driver.*`を実行する環境)。`.chezmoiignore`ではなく、`home/.chezmoitemplates/cua-driver.md.tmpl`の条件で決める。中身が空になる環境では、chezmoiはファイルを置かず、既にあれば消す |
 
 - `work`が無い設定(`work`ができる前に`chezmoi init`した機械の設定)では、`false`として扱う。

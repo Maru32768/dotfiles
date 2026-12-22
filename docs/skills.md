@@ -43,8 +43,12 @@ bash ~/.agents/skills/imos-humanizer/scripts/fetch-rules.sh --check
 | docs-redesignの`scripts/outline.sh` | docs-overview(見出しの一覧に使う) | 同じく自作のスキルで、`home/dot_agents/skills/docs-redesign/`にある |
 | cdnjsの`marked` 12.0.2と`mermaid` 10.9.8 | docs-overview(`scripts/view.sh`が作る表示用のHTMLが、開かれたときに読み込む) | 入れない。版とSRIのハッシュを`view.sh`に固定してある。読み込めないときは、HTMLがMarkdownのまま表示する。版は自動では上がらないので、勧告が出たら`view.sh`と`tests/ci/docs-overview-test.sh`の版とSRIを上げ、`tests/ci/docs-overview-browser-check.md`を`view.sh`で包んでブラウザで開き、確かめ直す |
 | `ronny:engineering-small-prs` | split-pr-stack | プラグイン (`home/.claude-settings.json`) |
-| `grilling`、`domain-modeling`、`pr`、`sharpen`、`architect`、`arena`、`blast-radius`、`tdd`、`interrogate` | ship-task | `skills.toml` |
+| `grilling`、`domain-modeling`、`codebase-design`、`writing-for-agents`、`pr`、`sharpen`、`architect`、`arena`、`blast-radius`、`tdd`、`interrogate` | ship-task | `skills.toml` |
 | `verification-harness` | ship-task | 同じく自作のスキルで、`home/dot_agents/skills/verification-harness/`にある |
+| `ponytail:ponytail-debt` | ship-taskの10スライスごとの棚卸し | Claude Codeのponytailプラグイン。使えない環境では`git grep` |
+| `correct`、`no-comments`、`no-prose`、`improve-codebase-architecture` | ship-taskが別タスクとして提案 | `skills.toml` |
+| `modularity:review`、`modularity:design` | 対話での構造監査･設計 | 私用･非商用のClaude Codeのみ(`docs/claude.md`) |
+| `ronny:taste-to-checks`、`ronny:harness-experiment` | 反復する指摘の検査化･手順の比較実験 | Claude Codeのronnyプラグイン(任意) |
 | verification-harnessの`scripts/mutate.sh` | review-loop(`evidence.sh mutate`が委ねる) | 同じく自作のスキルで、`home/dot_agents/skills/verification-harness/`にある |
 | `blast-radius`、`statechart`、`create-verification-skill`、`create-formal-verification-skill`、`maintain-formal-verification-skill` | verification-harness | `skills.toml` |
 | `technical-writing`、`unslop` | prose-polish | `skills.toml` |
