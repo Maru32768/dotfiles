@@ -13,7 +13,7 @@ flowchart LR
     B -->|"ENV_BLOCKED(exit 2)"| E["環境復旧後に再実行"]
     E --> B
     B -->|"VERIFIED(exit 0)<br/>tree_hash + oracle_diff"| R["白紙読取専用レビュー(1回)"]
-    R -->|"Must/Shouldあり"| A
+    R -->|"Must/Should･局所リファクタあり"| A
     R -->|"指摘なし"| K["git push / PR作成<br/>(guard pre-push照合)"]
     K --> BR["完了ブリーフ(8〜20行)"]
 ```
@@ -147,7 +147,7 @@ flowchart LR
 | `skip` | `jigu skip --reason <text> [--json]`<br/>現在の`HEAD`コミットSHAに紐づく1回限りの非常迂回を記録する(利用者の明示指示時のみ使用) |
 | `setup` | `jigu setup [--external] [--install-hook] [--force] [--json]`<br/>リポジトリのビルド設定から`.jigu/gates.json`の雛形を作る(`--external`で`~/.config/jigu/repos/<slug>.json`へ出力) |
 | `doctor` | `jigu doctor [--json]`<br/>Node 26+、`jigu`のPATH解決、Windowsランチャーの終了コード伝播、SQLite DB、Git `pre-push`フック、`.jigu/gates.json`、最新検証記録を診断する |
-| `finding` | `jigu finding <add\|list\|triage> [options]`<br/>裏取りした`must`/`should`(および人間採択の`refactor`)の構造化指摘を`zod`検証して追記専用JSONLへ記録･一覧･昇格トリガー判定する(`scope=personal`は`~/.local/state/harness/findings/`、`scope=work`は`~/.local/state/harness-work/`) |
+| `finding` | `jigu finding <add\|list\|triage> [options]`<br/>裏取りした`must`/`should`(および採択した`refactor`)の構造化指摘を`zod`検証して追記専用JSONLへ記録･一覧･昇格トリガー判定する(`scope=personal`は`~/.local/state/harness/findings/`、`scope=work`は`~/.local/state/harness-work/`) |
 | `report` | `jigu report [--since <days>] [--json]`<br/>指定日数(既定30日)の通過回数、ゲート別結果集計、関所統計(`guard_stats`･`gated_push_rate`)、直近50件の摩擦イベント(`FLAKY_WARNING`･`ENV_BLOCKED`･`THRASH_WARNING`･`manual_skip`)をJSONで出力する |
 
 ## 終了コードと結果分類
