@@ -166,12 +166,15 @@ function main(): number {
       const { values } = parseArgs({
         args: rest,
         options: {
-          commit: { type: "string" },
-          pr: { type: "string" },
+          commit: { type: "string", multiple: true },
+          pr: { type: "string", multiple: true },
           json: { type: "boolean", default: false },
         },
       });
-      return cmdSlice(cwd, values);
+      const commits = values.commit ?? [];
+      const prs = values.pr ?? [];
+      if (commits.length + prs.length !== 1) throw new Error("Specify --commit or --pr exactly once");
+      return cmdSlice(cwd, commits[0], prs[0], values.json);
     }
     case "report": {
       const { values } = parseArgs({

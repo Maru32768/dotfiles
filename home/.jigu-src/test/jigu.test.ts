@@ -132,7 +132,17 @@ test("slice counts each landing once across worktrees and signals every tenth pe
       assert.equal(result.rc, 0, result.stderr || result.stdout);
       return JSON.parse(result.stdout);
     };
-    for (const args of [[], ["--pr", "0"], ["--commit", "bad"], ["--commit", head, "--pr", "1"]]) {
+    env.git(["tag", "-a", "release", "-m", "release"]);
+    const tag = env.git(["rev-parse", "refs/tags/release"]);
+    for (const args of [
+      [],
+      ["--pr", "0"],
+      ["--commit", "bad"],
+      ["--commit", tag],
+      ["--commit", head, "--pr", "1"],
+      ["--pr", "1", "--pr", "2"],
+      ["--commit", head, "--commit", head],
+    ]) {
       assert.notEqual(runJigu(env.repo, env.stateDir, ["slice", ...args]).rc, 0);
     }
     assert.equal(slice(env.repo, "--commit", head).count, 1);
