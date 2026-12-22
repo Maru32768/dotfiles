@@ -84,4 +84,4 @@ issue指定があれば`gh issue view <N>`で本文を読む(信頼境界と扱�
 ## 3. 事後修正(`Delta Fix`)と振り返り
 
 - **`Delta Fix`**: 完了ブリーフを見た利用者から｢ここはB案に変えて｣｢この関数を直して｣｢R1を拾って｣と指示が来たら、上流儀式や自動LLM再レビューを回さず、**直接修正 → 追記コミット → `jigu gate` → 着地 → 短い差分報告(`references/report.md`)**で即完了させる。
-- **振り返りトリガー**: `jigu finding triage --check`を実行する。`TRIGGERED`や同じ領域への変更集中があれば`references/maintenance.md`で別タスクの候補を選ぶ。`THRASH_WARNING`･`ENV_BLOCKED`･実機`verify`のみ捕捉欠陥･手動差し戻しには`reflect`または`correct`を提案する。該当時だけ末尾に1行添え、自動で次のタスクを起動しない。
+- **振り返りトリガー**: `jigu finding triage --check`を実行する。`TRIGGERED`が出たら`references/maintenance.md`で別タスクの候補を選ぶ。`THRASH_WARNING`･`ENV_BLOCKED`･実機`verify`のみ捕捉欠陥･手動差し戻しには`reflect`または`correct`を提案する。該当時だけ末尾に1行添え、自動で次のタスクを起動しない。

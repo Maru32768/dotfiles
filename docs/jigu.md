@@ -154,7 +154,7 @@ flowchart LR
 | `slice` | `jigu slice --commit <sha>`または`jigu slice --pr <番号>`(両方とも`--json`可)。直接push成功時のコミットまたは初回ReadyのPRをローカルで記録。10件ごとに`INVENTORY_DUE`(`inventory_due: true`)を返す |
 | `report` | `jigu report [--since <days>] [--json]`<br/>指定日数(既定30日)の通過回数、ゲート別結果集計、関所統計(`guard_stats`･`gated_push_rate`)、直近50件の摩擦イベント(`FLAKY_WARNING`･`ENV_BLOCKED`･`THRASH_WARNING`･`manual_skip`)をJSONで出力する |
 
-`slice`は呼び出し側が着地を確認してから使う。GitHubへの通信は行わず、ゲート通過やpush前の関所だけでは数えない。同じ端末の同じ`git_common_dir`を使うworktreeで件数を共有し、別cloneは別集計とする。同一SHAまたは同一PR番号の再実行は`recorded: false`で、再通知しない。駐機･集約用PR･追記･`Delta Fix`では呼ばない。
+`slice`は呼び出し側が着地を確認してから使う。GitHubへの通信は行わず、ゲート通過やpush前の関所だけでは数えない。同じ端末の同じ`git_common_dir`を使うworktreeで件数を共有し、別cloneは別集計とする。同一SHAまたは同一PR番号の再実行は`recorded: false`で、再通知しない。スキーマ更新で`events`を作り直すと、件数と重複判定はリセットされる。駐機･集約用PR･追記･`Delta Fix`では呼ばない。
 
 ## 終了コードと結果分類
 
