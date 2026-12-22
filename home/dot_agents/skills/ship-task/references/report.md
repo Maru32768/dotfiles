@@ -19,8 +19,8 @@
 - `T1` `M` `e2e/login.spec.ts` (+8/-2): <変更理由> → [login.spec.ts:88](/abs/path/e2e/login.spec.ts:88)
 
 #### 4. リファクタと任意の改善候補(無ければ省略)
-- 適用済み(`<sha>`): <変更スコープ内で別コミット自動適用した構造･命名･重複解消(不要なら`git revert --no-edit <sha>`)> → [file.ts:10](/abs/path/file.ts:10)
-- `R1` <スコープ外･振る舞い変更･トレードオフありで見送った改善候補(最大2〜3件)> → [other.ts:25](/abs/path/other.ts:25)
+- 適用済み(`<sha>`): <変更ファイル内で別コミット自動適用した構造･命名･重複解消(コミット単位に1行。不要なら`git revert --no-edit <sha>`)> → [file.ts:10](/abs/path/file.ts:10)
+- `R1` <条件外(未変更ファイル･振る舞い変更･トレードオフあり･テスト未カバー/高リスク境界)で見送った任意の改善候補(合算最大2〜3件)> → [other.ts:25](/abs/path/other.ts:25)
 
 #### 5. 戻し方(直接型でタスク丸ごと戻す1行コマンド)
 `git revert --no-edit <base>..<head>`

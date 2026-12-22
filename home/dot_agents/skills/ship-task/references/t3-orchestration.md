@@ -22,8 +22,8 @@ T3 CodeのMCPツール(`orchestrator_capabilities`･`delegate_task`)が使え�
 - **読取専用レビュー･上流批判は毎回新規`delegate_task`**: 既存の子スレッドへ`t3_thread_send`せず、白紙コンテキストの`delegate_task`(`role: "review"`)を起こす。対象SHA範囲･変更意図･`jigu gate`の`oracle_diff`のみを渡し、親の仮説や議論ログを渡さない。`isolation: "worktree"`を使うときは未コミット変更がコピーされないため、必ずコミット後に委譲する。全スライスのレビューで、以下3点を同時出力させて完了ブリーフ(`references/report.md`)の素材にする(追加エージェントは増やさない)。
   1. 再現または静的根拠のある`Must`/`Should`欠陥(仕様から説明できない既存テスト変更･期待値緩和を含む)
   2. 仕様に明記が無くコード側で決めた独自判断･境界挙動(最大3件、`file:line`付き)
-  3. 構造･命名･重複解消のプチリファクタ候補(単なる好み`nit`は捨て、明確に保守性･可読性が上がるものだけ最大2〜3件、無ければ0件。変更スコープ内･振る舞い不変で閉じるか、スコープ外･トレードオフありかを区別し、レビュアー自身は編集しない)
+  3. 構造･命名･重複解消のリファクタ候補(単なる好み`nit`は捨て、明確に保守性･可読性が上がるものだけ最大2〜3件、無ければ0件。`SKILL.md`の自動適用条件をすべて満たすか外れるかを付記し、レビュアー自身は編集しない)
 - **並列`delegate_task`の完了待機**: T3 Codeの`delegate_task`はT3ホスト側で継続し、Antigravity ACPのターン再起動通知(`subagents and background tasks have been stopped`)では停止しない。複数並列で委譲したうち一部が先に完了してスレッドが再開したときは、残りの実行中タスクに`task_status`ポーリングや再委譲を行わず、そのままターンを終えて残りの完了通知を待つ。
-- **レビュー修正･局所リファクタと`Delta Fix`は親が直接直す**: レビューで見つかった明確な`Must`/`Should`修正、条件を満たす局所プチリファクタ(`Must`/`Should`修正とは別コミット)、および完了ブリーフ後の利用者からの修正指示(`Delta Fix`)は、新しい実装`delegate_task`や自動LLM再レビューを起こさず親が直接直して追記コミット→`jigu gate`で検証する。
+- **レビュー修正･局所リファクタと`Delta Fix`は親が直接直す**: レビューで見つかった明確な`Must`/`Should`修正、条件を満たす局所リファクタ(全レビュアー合算で最大2〜3件、`Must`/`Should`修正とは別コミット)、および完了ブリーフ後の利用者からの修正指示(`Delta Fix`)は新しい実装`delegate_task`を起こさず親が直接直して追記コミット→`jigu gate`で検証する(自動LLM再レビューは高リスクな境界修正時のみ行い、通常リスクと`Delta Fix`では回さない)。
 - **Claude委譲時の`ponytail`打ち消し**: T3 Codeの`delegate_task`で起動するClaude子スレッドは独立セッションのため、`PONYTAIL_SUBAGENT_MATCHER`の制限外で`ponytail`が有効になる。実装委譲(`role: "implementation"`)には意図どおり効くが、**設計批判･読取専用レビューでClaudeへ委譲するときは、タスク指示の冒頭に｢設計批判/読取専用レビュー工程のため`ponytail`の簡略化バイアスを適用せず、仕様･境界･不変条件を網羅的に検討せよ｣と明記する**。
 - **PR･CI操作**: T3 Codeの`pull_request_*`･`ci_logs`･`ci_rerun`ツールが使えるときは`gh`の代わりにそちらを使う。PRを作った･引き継いだときは`link_pull_request`で紐づける(`pull_request_create`は自動紐づけ)。通常は`after-pr.md`のとおり見張らず、利用者から監視やマージ待機を明示されたときだけ`watch_pull_request`を使う。

@@ -12,9 +12,10 @@ flowchart LR
     B -->|"TEST_FAILED(exit 1)<br/>4連続でTHRASH_WARNING"| A
     B -->|"ENV_BLOCKED(exit 2)"| E["環境復旧後に再実行"]
     E --> B
-    B -->|"VERIFIED(exit 0)<br/>tree_hash + oracle_diff"| R["白紙読取専用レビュー(1回)"]
-    R -->|"Must/Should･局所リファクタあり"| A
-    R -->|"指摘なし"| K["git push / PR作成<br/>(guard pre-push照合)"]
+    B -->|"初回VERIFIED(exit 0)<br/>tree_hash + oracle_diff"| R["白紙読取専用レビュー(1回)"]
+    R -->|"Must/Should･局所リファクタあり"| F["追記コミット(別コミット分離)<br/>→ 最終jigu gate"]
+    F -->|"VERIFIED(exit 0)"| K["git push / PR作成<br/>(guard pre-push照合)"]
+    R -->|"指摘なし"| K
     K --> BR["完了ブリーフ(8〜20行)"]
 ```
 
