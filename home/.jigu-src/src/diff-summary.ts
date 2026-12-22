@@ -2,8 +2,14 @@ import { isTestPath, matchesAny } from "./gates.ts";
 import { diffFileStatsSince, type DiffLineChange } from "./git.ts";
 import type { DiffSummary, OracleDiff } from "./types.ts";
 
-export function summarizeCommentDiff(changes: DiffLineChange[]) {
-  const files = new Map<string, { path: string; additions: number; deletions: number }>();
+export interface CommentDiffEntry {
+  path: string;
+  additions: number;
+  deletions: number;
+}
+
+export function summarizeCommentDiff(changes: DiffLineChange[]): CommentDiffEntry[] {
+  const files = new Map<string, CommentDiffEntry>();
   for (const { path, sign, line } of changes) {
     if (/\.(?:md|mdx)(?:\.tmpl)?$/i.test(path) || /^\s*#\s*shellcheck\b/.test(line)) continue;
     if (!/^\s*(?:\/\/|\/\*|\*\s+|#(?:\s|$)|\{\{-?\s*\/\*)/.test(line)) continue;

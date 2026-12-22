@@ -1,5 +1,5 @@
 import { basename } from "node:path";
-import { summarizeCommentDiff } from "./diff-summary.ts";
+import { summarizeCommentDiff, type CommentDiffEntry } from "./diff-summary.ts";
 import {
   detectGatesConfigWeakening,
   isScriptPath,
@@ -28,7 +28,7 @@ const PRINTF_FIXTURE_RE = /^\s*printf[ \t]/;
 export interface IntegrityResult {
   ok: boolean;
   findings: string[];
-  commentDiff: ReturnType<typeof summarizeCommentDiff>;
+  commentDiff: CommentDiffEntry[];
   durationMs: number;
 }
 
