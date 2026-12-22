@@ -92,6 +92,67 @@ function makeTempRepo(): {
   };
 }
 
+test("gate reports comment changes without copying their text or changing the verdict", () => {
+  const env = makeTempRepo();
+  try {
+    const app = join(env.repo, "src", "app.js");
+    writeFileSync(app, "// Keep this reason private.\nexport const x = 1;\n");
+    env.git(["commit", "-am", "seed rationale"]);
+    writeFileSync(app, "export const x = 1;\n");
+    writeFileSync(join(env.repo, "src", "new.kt"), "/**\n * shortcut: temporary limit\n */\n");
+    writeFileSync(join(env.repo, "run.sh"), "#!/bin/sh\n# shellcheck disable=SC2016\n# A reason\n");
+    writeFileSync(join(env.repo, "guide.md.tmpl"), "# Heading\n");
+
+    const result = runJigu(env.repo, env.stateDir, ["gate", "--json"]);
+    assert.equal(result.rc, 0, result.stderr || result.stdout);
+    assert.doesNotMatch(result.stdout, /private|temporary limit/);
+    assert.deepEqual(JSON.parse(result.stdout).comment_diff, [
+      { path: "run.sh", additions: 1, deletions: 0 },
+      { path: "src/app.js", additions: 0, deletions: 1 },
+      { path: "src/new.kt", additions: 2, deletions: 0 },
+    ]);
+    const plain = runJigu(env.repo, env.stateDir, ["gate"]);
+    assert.equal(plain.rc, 0, plain.stderr || plain.stdout);
+    assert.match(plain.stdout, /src\/app\.js \(\+0\/-1\)/);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test("slice counts each landing once across worktrees and signals every tenth per clone", () => {
+  const env = makeTempRepo();
+  try {
+    const head = env.git(["rev-parse", "HEAD"]);
+    const linked = join(env.root, "linked");
+    env.git(["worktree", "add", "--detach", linked, head]);
+    const other = join(env.root, "other");
+    env.git(["clone", "--local", ".", other]);
+    const slice = (cwd: string, ...args: string[]) => {
+      const result = runJigu(cwd, env.stateDir, ["slice", ...args, "--json"]);
+      assert.equal(result.rc, 0, result.stderr || result.stdout);
+      return JSON.parse(result.stdout);
+    };
+    for (const args of [[], ["--pr", "0"], ["--commit", "bad"], ["--commit", head, "--pr", "1"]]) {
+      assert.notEqual(runJigu(env.repo, env.stateDir, ["slice", ...args]).rc, 0);
+    }
+    assert.equal(slice(env.repo, "--commit", head).count, 1);
+    assert.equal(slice(linked, "--commit", head.slice(0, 10)).recorded, false);
+    for (let n = 2; n <= 20; n++) {
+      const result = slice(linked, "--pr", String(n));
+      assert.equal(result.count, n);
+      assert.equal(result.inventory_due, n === 10 || n === 20);
+    }
+    const replay = slice(env.repo, "--pr", "20");
+    assert.equal(replay.count, 20);
+    assert.equal(replay.recorded, false);
+    assert.equal(replay.inventory_due, false);
+    assert.equal(slice(other, "--pr", "20").count, 1);
+    assert.equal(env.git(["status", "--porcelain"]), "");
+  } finally {
+    env.cleanup();
+  }
+});
+
 test("E1-1: gate runs without init, separates added vs modified/deleted tests & audit_paths in oracle_diff, and never exits 4", () => {
   const env = makeTempRepo();
   try {

@@ -1,4 +1,5 @@
 import { basename } from "node:path";
+import { summarizeCommentDiff } from "./diff-summary.ts";
 import {
   detectGatesConfigWeakening,
   isScriptPath,
@@ -27,6 +28,7 @@ const PRINTF_FIXTURE_RE = /^\s*printf[ \t]/;
 export interface IntegrityResult {
   ok: boolean;
   findings: string[];
+  commentDiff: ReturnType<typeof summarizeCommentDiff>;
   durationMs: number;
 }
 
@@ -119,6 +121,7 @@ export function runIntegrityCheck(
   return {
     ok: findings.length === 0,
     findings,
+    commentDiff: summarizeCommentDiff(changes),
     durationMs: Date.now() - t0,
   };
 }

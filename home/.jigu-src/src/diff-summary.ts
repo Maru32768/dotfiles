@@ -1,6 +1,19 @@
 import { isTestPath, matchesAny } from "./gates.ts";
-import { diffFileStatsSince } from "./git.ts";
+import { diffFileStatsSince, type DiffLineChange } from "./git.ts";
 import type { DiffSummary, OracleDiff } from "./types.ts";
+
+export function summarizeCommentDiff(changes: DiffLineChange[]) {
+  const files = new Map<string, { path: string; additions: number; deletions: number }>();
+  for (const { path, sign, line } of changes) {
+    if (/\.(?:md|mdx)(?:\.tmpl)?$/i.test(path) || /^\s*#\s*shellcheck\b/.test(line)) continue;
+    if (!/^\s*(?:\/\/|\/\*|\*\s+|#(?:\s|$)|\{\{-?\s*\/\*)/.test(line)) continue;
+    const entry = files.get(path) ?? { path, additions: 0, deletions: 0 };
+    if (sign === "+") entry.additions++;
+    else entry.deletions++;
+    files.set(path, entry);
+  }
+  return [...files.values()].toSorted((a, b) => a.path.localeCompare(b.path));
+}
 
 export function computeDiffAndOracle(
   top: string,

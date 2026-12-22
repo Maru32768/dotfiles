@@ -166,6 +166,7 @@ export function cmdGate(cwd: string, opts: GateOptions): number {
             dirty_worktree: dirtyWorktree,
             diff_summary: diffSummary,
             oracle_diff: oracleDiff,
+            comment_diff: integrityRes.commentDiff,
             integrity_findings: integrityRes.findings,
             results,
             thrash_warning: thrashWarning,
@@ -331,6 +332,7 @@ export function cmdGate(cwd: string, opts: GateOptions): number {
         dirty_worktree: dirtyWorktree,
         diff_summary: diffSummary,
         oracle_diff: oracleDiff,
+        comment_diff: integrityRes.commentDiff,
         integrity_findings: integrityRes.findings,
         results,
         thrash_warning: thrashWarning,
@@ -350,6 +352,9 @@ export function cmdGate(cwd: string, opts: GateOptions): number {
           `Diff: ${diffSummary.total_files} files (+${diffSummary.additions}/-${diffSummary.deletions}) | Tests: +${oracleDiff.added.length} added, ${oracleDiff.modified.length} modified, ${oracleDiff.deleted.length} deleted`,
         );
         for (const line of formatOracleLines(oracleDiff)) console.log(line);
+        for (const file of integrityRes.commentDiff) {
+          console.log(`  Comments ${file.path} (+${file.additions}/-${file.deletions})`);
+        }
         if (verified) {
           const dirtyNote = dirtyWorktree ? " (uncommitted changes present)" : "";
           console.log(

@@ -6,10 +6,11 @@ import { cmdGuard, type GuardAction } from "./commands/guard.ts";
 import { cmdReport } from "./commands/report.ts";
 import { cmdSetup } from "./commands/setup.ts";
 import { cmdSkip } from "./commands/skip.ts";
+import { cmdSlice } from "./commands/slice.ts";
 import { cmdStatus } from "./commands/status.ts";
 
 const USAGE = [
-  "Usage: jigu <gate|guard|check-push|status|skip|setup|doctor|finding|report> [options]",
+  "Usage: jigu <gate|guard|check-push|status|skip|setup|doctor|finding|slice|report> [options]",
   "  jigu gate       [--base <ref>] [--cmd name=cmd] [--json]",
   "  jigu guard      pre-push [--action push|pr-create|pr-create-draft|pr-ready|pr-merge] [--remote <name>] [--ref <ref>] [--sha <sha>] [--remote-sha <sha>] [--no-verify] [--peek-skip] [--stdin] [--fail-open] [--json]",
   "  jigu check-push [--action push|pr-create|pr-create-draft|pr-ready|pr-merge] [--remote <name>] [--ref <ref>] [--sha <sha>] [--remote-sha <sha>] [--no-verify] [--peek-skip] [--stdin] [--fail-open] [--json]",
@@ -18,6 +19,7 @@ const USAGE = [
   "  jigu setup      [--external] [--install-hook] [--force] [--json]",
   "  jigu doctor     [--json]",
   "  jigu finding    <add|list|triage> [options]",
+  "  jigu slice      (--commit <sha> | --pr <number>) [--json]",
   "  jigu report     [--since <days>] [--json]",
 ].join("\n");
 
@@ -159,6 +161,17 @@ function main(): number {
     }
     case "finding": {
       return cmdFinding(cwd, rest);
+    }
+    case "slice": {
+      const { values } = parseArgs({
+        args: rest,
+        options: {
+          commit: { type: "string" },
+          pr: { type: "string" },
+          json: { type: "boolean", default: false },
+        },
+      });
+      return cmdSlice(cwd, values);
     }
     case "report": {
       const { values } = parseArgs({

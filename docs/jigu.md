@@ -4,7 +4,7 @@
 
 ## 全体の中での位置づけ
 
-開発フロー全体は、Gate 0での着手判定とAI自律ブラッシュアップ(上流)から、単一逐次実装→`jigu gate`→白紙レビュー1回→着地→短い完了ブリーフ→必要時の`Delta Fix`(事後修正)というノンストップ完走＋事後ブリーフ型で回る(`docs/agentic-workflow.md`)。`jigu`が担うのは、**決定論的なゲート実行、内蔵`integrity`チート遮断、テスト差分(`oracle_diff`)の機械観測、ツリー証跡の記録と着地前関所(`guard pre-push`)、およびセッション開始時の状態注入(`status --brief`)**だけ。
+開発フロー全体は、Gate 0での着手判定とAI自律ブラッシュアップ(上流)から、単一逐次実装→`jigu gate`→白紙レビュー1回→着地→短い完了ブリーフ→必要時の`Delta Fix`(事後修正)というノンストップ完走＋事後ブリーフ型で回る(`docs/agentic-workflow.md`)。`jigu`が担うのは、**決定論的なゲート実行、内蔵`integrity`チート遮断、テスト･コメント差分の機械観測、ツリー証跡の記録と着地前関所(`guard pre-push`)、およびセッション開始時の状態注入(`status --brief`)**と、指摘･着地したスライスの記録。
 
 ```mermaid
 flowchart LR
@@ -28,6 +28,8 @@ flowchart LR
 1. **機械的チートは`exit 1`で即座に弾く(`integrity`内蔵ゲート)**: `.jigu/gates.json`の弱体化、`.only`、新規`.skip`/`#[ignore]`/`@pytest.mark.skip`/`@Disabled`、スナップショット自動更新フラグ、`waitForTimeout(`、リトライフラグ、`eslint-disable`/`oxlint-disable`/`#[allow(`/ `@ts-ignore`/`@ts-expect-error`/`# type: ignore`/`as any`の純増を`TEST_FAILED`として拒否し、エージェントに正攻法で直させる。
 2. **テスト変更を機械分離して観測する(`oracle_diff`)**: `base`以降の変更からテストファイルと`audit_paths`を抽出し、｢新規追加(`added`)｣と｢既存の変更(`modified`)･削除(`deleted`)｣を増減行数付きで分離出力する。
 3. **白紙レビューと完了ブリーフへ露出する**: 抽出した`oracle_diff`を白紙読取専用レビュアーの冒頭とタスク終了時の完了ブリーフへ渡し、仕様から説明できない緩和は`Must`欠陥として修正し、正当な変更も人間が一目で確認できるようにする。
+
+`comment_diff`は白紙レビュー用の手掛かり。ファイル別に行頭の`//`･`# `･`/*`･`* `･Goテンプレートのコメントらしき行の増減を表示し、本文は出さない。Markdown･shebang･ShellCheck指示は除く。行末のコメントを見落とす場合や式を拾う場合があるので、移動元と移動先の実際の差分を照合する。集計はゲートの合否に影響しない。
 
 ### 2. ステートレスなツリー証跡(`init`･7状態FSM･手動`state`の廃止)
 
@@ -62,7 +64,7 @@ flowchart LR
 - **`jigu.sqlite`**(スキーマ版`PRAGMA user_version = 4`):
   - `verifications`: 通過済みツリー証跡(`repo_root`, `git_common_dir`, `branch`, `base_sha`, `head_sha`, `tree_hash`, `input_fingerprint`, `gate_def_hash`, `repo_config_hash`, `passed_gates_json`, `oracle_diff_json`, `diff_summary_json`, `dirty_worktree`, `created_at`)
   - `gate_results`: 各ゲートの実行履歴(`gate_name`, `kind`, `cmd_json`, `exit_code`, `outcome`, `input_fingerprint`, `tree_hash`, `head_sha`, `artifact_path`, `duration_ms`)
-  - `events`: 監査･摩擦イベント(`FRICTION`, `WORKTREE_MUTATED_DURING_GATE`, `RECOVERED_STALE_OWNER`)
+  - `events`: 着地･監査･摩擦イベント(`SLICE_LANDED`, `FRICTION`, `WORKTREE_MUTATED_DURING_GATE`, `RECOVERED_STALE_OWNER`)
   - `gate_locks`: worktree単位の同時実行排他(`lock_key`, `owner_pid`, `started_at`。死んだPIDは自動で回収、並列worktree同士は衝突しない)
   - `guard_events`: 関所イベント(`ALLOW`, `BLOCK`, `WARN`, `UNGATED_PUSH`, `SKIPPED`, `MANUAL_SKIP`)
   - `manual_skips`: コミットSHA単位の1回限り非常迂回(`jigu skip --reason`)
@@ -87,9 +89,9 @@ flowchart LR
 | `src/fingerprint.ts` | SHA-256、ロックファイルハッシュ、入力指紋 |
 | `src/gates.ts` | `.jigu/gates.json`検証、起点の版との比較、`picomatch`によるglob照合、ゲート解決･実行･失敗分類 |
 | `src/integrity.ts` | 内蔵`integrity`ゲート(設定弱体化･`.only`･新規`.skip`･スナップショット自動更新･固定待ち･抑制純増) |
-| `src/diff-summary.ts` | `diff_summary`と`oracle_diff`(added/modified/deleted)の機械集計 |
+| `src/diff-summary.ts` | `diff_summary`･`comment_diff`･`oracle_diff`(added/modified/deleted)の機械集計 |
 | `src/findings.ts` | レビュー指摘JSONLの追記･重複排除･昇格トリガー判定(私用/業務スコープ分離) |
-| `src/commands/*.ts` | 8サブコマンド(`gate`/`guard`/`status`/`skip`/`setup`/`doctor`/`finding`/`report`)の実装 |
+| `src/commands/*.ts` | 9サブコマンド(`gate`/`guard`/`status`/`skip`/`setup`/`doctor`/`finding`/`slice`/`report`)の実装 |
 | `src/cli.ts` | `node:util`の`parseArgs({ strict: true })`による引数解析とディスパッチ |
 | `test/*.test.ts` | ユニットテスト(`gates.test.ts`)、E1障害注入テスト(`jigu.test.ts`)、関所･セットアップテスト(`guard.test.ts`)、指摘テスト(`finding.test.ts`) |
 
@@ -142,14 +144,17 @@ flowchart LR
 
 | サブコマンド | 書式と主な役割 |
 |---|---|
-| `gate` | `jigu gate [--base <ref>] [--cmd name=cmd] [--json]`<br/>内蔵`integrity`＋必須･加算･CLIゲートを順に実行し、`diff_summary`･`oracle_diff`を出力。全通過で`verifications`へツリー証跡を記録する |
+| `gate` | `jigu gate [--base <ref>] [--cmd name=cmd] [--json]`<br/>内蔵`integrity`＋必須･加算･CLIゲートを順に実行し、`diff_summary`･`oracle_diff`･`comment_diff`を出力。全通過で`verifications`へツリー証跡を記録する |
 | `status` | `jigu status [--brief] [--json]`<br/>現在の作業ツリーと`HEAD`の検証状態(`verified`)、`dirty_worktree`、`diff_summary`、`oracle_diff`、直近ゲート結果、`next`を表示する。`--brief`はセッション開始フック向けの1行要約で常に`0`を返す |
 | `guard` / `check-push` | `jigu guard pre-push [--action push\|pr-create\|pr-create-draft\|pr-ready\|pr-merge] [--remote <name>] [--ref <ref>] [--sha <sha>] [--remote-sha <sha>] [--no-verify] [--peek-skip] [--stdin] [--fail-open] [--json]`<br/>着地対象コミットのツリーが通過済み`verifications`と一致し、`merge-base`範囲の`integrity`･`path_addons`･設定弱体化に抜けが無いかを照合する |
 | `skip` | `jigu skip --reason <text> [--json]`<br/>現在の`HEAD`コミットSHAに紐づく1回限りの非常迂回を記録する(利用者の明示指示時のみ使用) |
 | `setup` | `jigu setup [--external] [--install-hook] [--force] [--json]`<br/>リポジトリのビルド設定から`.jigu/gates.json`の雛形を作る(`--external`で`~/.config/jigu/repos/<slug>.json`へ出力) |
 | `doctor` | `jigu doctor [--json]`<br/>Node 26+、`jigu`のPATH解決、Windowsランチャーの終了コード伝播、SQLite DB、Git `pre-push`フック、`.jigu/gates.json`、最新検証記録を診断する |
 | `finding` | `jigu finding <add\|list\|triage> [options]`<br/>裏取りした`must`/`should`(および採択した`refactor`)の構造化指摘を`zod`検証して追記専用JSONLへ記録･一覧･昇格トリガー判定する(`scope=personal`は`~/.local/state/harness/findings/`、`scope=work`は`~/.local/state/harness-work/`) |
+| `slice` | `jigu slice --commit <sha>`または`jigu slice --pr <番号>`(両方とも`--json`可)。直接push成功時のコミットまたは初回ReadyのPRをローカルで記録。10件ごとに`INVENTORY_DUE`(`inventory_due: true`)を返す |
 | `report` | `jigu report [--since <days>] [--json]`<br/>指定日数(既定30日)の通過回数、ゲート別結果集計、関所統計(`guard_stats`･`gated_push_rate`)、直近50件の摩擦イベント(`FLAKY_WARNING`･`ENV_BLOCKED`･`THRASH_WARNING`･`manual_skip`)をJSONで出力する |
+
+`slice`は呼び出し側が着地を確認してから使う。GitHubへの通信は行わず、ゲート通過やpush前の関所だけでは数えない。同じ端末の同じ`git_common_dir`を使うworktreeで件数を共有し、別cloneは別集計とする。同一SHAまたは同一PR番号の再実行は`recorded: false`で、再通知しない。駐機･集約用PR･追記･`Delta Fix`では呼ばない。
 
 ## 終了コードと結果分類
 
