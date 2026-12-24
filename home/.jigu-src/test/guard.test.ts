@@ -363,6 +363,26 @@ test("G7: guard blocks --base HEAD bypass hiding integrity violations and reject
   }
 });
 
+test("G7b: guard accepts a verified tree whose committed gates.json ends with a newline", () => {
+  const env = makeRepoWithRemote(true);
+  try {
+    const baseSha = gitIn(env.repo, ["rev-parse", "HEAD"]);
+    const cfgPath = join(env.repo, ".jigu", "gates.json");
+    writeFileSync(cfgPath, `${readFileSync(cfgPath, "utf8").trimEnd()}\n`, "utf8");
+    writeFileSync(join(env.repo, "src", "app.js"), "export const x = 2;\n", "utf8");
+    gitIn(env.repo, ["commit", "-qam", "change with newline-terminated config"]);
+    const headSha = gitIn(env.repo, ["rev-parse", "HEAD"]);
+
+    assert.equal(runJigu(env.repo, env.stateDir, ["gate", "--json"]).rc, 0);
+    const pushed = runJigu(env.repo, env.stateDir, ["guard", "pre-push", "--stdin", "--json"], {
+      input: `refs/heads/main ${headSha} refs/heads/main ${baseSha}\n`,
+    });
+    assert.equal(pushed.rc, 0, pushed.stdout);
+  } finally {
+    env.cleanup();
+  }
+});
+
 test("G8: repo without refs/remotes/origin/HEAD still resolves origin/main for gate diffs and blocks deleted .jigu/gates.json on PR", () => {
   const env = makeRepoWithRemote(true);
   try {

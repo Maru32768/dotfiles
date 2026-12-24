@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import picomatch from "picomatch";
 import { sha256 } from "./fingerprint.ts";
-import { changedFilesSince, git, repoExternalSlugs } from "./git.ts";
+import { changedFilesSince, git, gitVerbatim, repoExternalSlugs } from "./git.ts";
 import { BUILTIN_INTEGRITY_GATE, RepoGatesConfigSchema, type GateSpec, type RepoGatesConfig } from "./types.ts";
 
 const ENV_BLOCKED_RE =
@@ -154,7 +154,8 @@ export function loadBaseRepoConfig(top: string, baseSha: string): BaseRepoConfig
   if ((mode !== "100644" && mode !== "100755") || type !== "blob" || !objectId) {
     return { status: "invalid", reason: `base .jigu/gates.json is not a regular file (mode ${mode ?? "?"})` };
   }
-  const blob = git(top, ["cat-file", "blob", objectId]);
+  // Verbatim: rawHash must equal the working-tree file's hash, trailing newline included.
+  const blob = gitVerbatim(top, ["cat-file", "blob", objectId]);
   if (blob.rc !== 0) {
     throw new Error(`Cannot read .jigu/gates.json of base ${baseSha}: ${blob.stderr}`);
   }

@@ -4,8 +4,13 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 
 export function git(cwd: string, args: string[]): { rc: number; stdout: string; stderr: string } {
+  const res = gitVerbatim(cwd, args);
+  return { ...res, stdout: res.stdout.trim() };
+}
+
+export function gitVerbatim(cwd: string, args: string[]): { rc: number; stdout: string; stderr: string } {
   const res = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8" });
-  return { rc: res.status ?? -1, stdout: (res.stdout ?? "").trim(), stderr: (res.stderr ?? "").trim() };
+  return { rc: res.status ?? -1, stdout: res.stdout ?? "", stderr: (res.stderr ?? "").trim() };
 }
 
 export function repoTop(cwd: string): string {
