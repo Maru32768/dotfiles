@@ -10,11 +10,11 @@ T3 Codeの`delegate_task`でクロスプロバイダ委譲やモデル･思考�
 
 | タスク種別 | 個人T3 Code(`antigravity`有効) | 業務T3 Code(`antigravity`無効) | 思考強度･運用ガード |
 |---|---|---|---|
-| **通常の機能実装･リファクタ** | `gemini-*-neon`(`thought_level: "high"`)単一逐次 | `claude-opus-*`(`effort: "medium"`)または有効なら`gpt-*-sol`(`reasoningEffort: "medium"`)単一逐次 | 契約共有ファイルの並列書き込みはしない。`gemini-*-neon`実装は完了前に必ず異ファミリー監査を通す |
+| **通常の機能実装･リファクタ** | `gemini-*-neon`(`thought_level: "high"`)単一逐次 | `claude-opus-*`(`effort: "medium"`)または有効なら`gpt-*-sol`(`reasoningEffort: "medium"`)単一逐次 | 契約共有ファイルの並列書き込みはしない。`gemini-*-neon`の実装も下記の白紙読取専用レビューを通す |
 | **難所･中核ロジックの並列比較(`arena`)** | `gemini-*-neon`と、`gpt-*-sol`(`reasoningEffort: "high"`)または`claude-opus-*`(`effort: "high"`)(2〜3候補)を`isolation: "worktree"`で並列実装 | `claude-opus-*` + `claude-fable-*`(+`codex`有効なら`gpt-*-sol`)を`isolation: "worktree"`で並列実装 | 完全非共有スライスと壊すと痛い中核ロジックのみに絞り、1案採択+強み移植で統合する(コミット後に委譲) |
 | **難バグ原因特定･性能ボトルネック改善(`diagnosing-bugs`)** | `claude-fable-*`(`effort: "high"`)または`gpt-*-astra`(`reasoningEffort: "high"`) | `claude-fable-*`(`effort: "high"`、`codex`有効なら`gpt-*-astra`と並列切り分け可) | 再現手順と観測ログを渡す。原因が自明な局所修正は親または`claude-sonnet-*` / `gpt-*-sol`で直接直す |
-| **白紙読取専用レビュー(通常スライス)** | `claude-fable-*`(仕様･UX･権限) + `gpt-*-astra`(`reasoningEffort: "high"`、並行性･境界･型･破壊的操作)の2並列 | 親が`Opus`なら`claude-fable-*`、親が`Fable`なら新規白紙`claude-fable-*`(または`claude-opus-*`) + `codex`有効なら`gpt-*-astra`(`reasoningEffort: "high"`) | 毎回新規`delegate_task`(`role: "review"`)。`gemini-*-neon`は自己採点が甘いため監査役に置かない。Claude子スレッドは`ponytail`打ち消し文を冒頭に添える(`t3-orchestration.md`) |
-| **上流設計批判(`references/upstream-critique.md`)･高リスク監査(`interrogate`)** | `claude-fable-*` + `gpt-*-astra`(`reasoningEffort: "high"`) + `gemini-*-carbon`(`thought_level: "high"`、全体設計整合･暗黙前提)の3並列1巡 | `claude-fable-*` + `claude-opus-*`(+`codex`有効なら`gpt-*-astra`)の並列1巡 | `gemini-*-carbon`は1回約7〜10分かかるため通常スライスの同期ゲートから外し、設計批判と高リスク変更だけに使う |
+| **白紙読取専用レビュー(通常スライス)** | `claude-fable-*`(仕様･UX･権限) + `gpt-*-astra`(`reasoningEffort: "high"`、並行性･境界･型･破壊的操作) + `gemini-*-carbon`(`thought_level: "high"`、設計の整合性･暗黙の前提)の3者並列で1巡 | 親が`Opus`なら`claude-fable-*`、親が`Fable`なら新規白紙`claude-fable-*`(または`claude-opus-*`) + `codex`有効なら`gpt-*-astra`(`reasoningEffort: "high"`) | 毎回新規`delegate_task`(`role: "review"`)。`gemini-*-neon`は自己採点が甘いため監査役に置かない。Claude子スレッドは`ponytail`打ち消し文を冒頭に添える(`t3-orchestration.md`) |
+| **上流設計批判(`references/upstream-critique.md`)･高リスク監査(`interrogate`)** | `claude-fable-*` + `gpt-*-astra`(`reasoningEffort: "high"`) + `gemini-*-carbon`(`thought_level: "high"`、全体設計整合･暗黙前提)の3並列1巡 | `claude-fable-*` + `claude-opus-*`(+`codex`有効なら`gpt-*-astra`)の並列1巡 | 上流設計批判の実施条件は`references/upstream-critique.md`に従う |
 | **ローカルコード探索(`how` / `why`)** | 高速探索はネイティブ`research`または`gemini-*-hydrogen`(`thought_level: "medium"`〜`"high"`)。背景･設計意図の統合(`why`)は`claude-opus-*` / `gemini-*-neon` | ネイティブ探索サブエージェント(`claude-opus-*` / `claude-sonnet-*`、`codex`親なら`gpt-*-sol`) | 同一プロバイダ内の読取はネイティブサブエージェントを優先し、異ファミリーの視点が要るときだけ`delegate_task`を使う |
 | **Web･外部一次ソース調査(`research`スキル)** | ネットワーク利用可能なネイティブ`self`、または`gemini-*-hydrogen` / `gemini-*-neon` | ネイティブサブエージェント(`claude-sonnet-*` / `claude-opus-*` / `gpt-*-sol`) | Antigravityのネイティブ`research`サブエージェントはネットワーク遮断サンドボックスのためWeb調査には使わない |
 | **UI実装･画面崩れ確認･マルチモーダル入力** | 実装･画像/PDF読取は`gemini-*-neon`(素早い試作は`gemini-*-hydrogen`)、複雑な画面再現や音声･動画入力は`gpt-*-astra`も可 | `claude-opus-*`(+`codex`有効なら画面･画像読取に`gpt-*-astra` / `gpt-*-terra`) | DOMテストと静的監査だけで閉じず、実画面スクリーンショット目視またはレイアウト自動検査を完了条件に入れる |
@@ -27,8 +27,8 @@ T3 Codeの`delegate_task`でクロスプロバイダ委譲やモデル･思考�
 
 | プロバイダ / 系統パターン | 位置づけ･単価目安･所要時間 | 得意領域 | 弱点･ハーネス上の注意点 |
 |---|---|---|---|
-| **Antigravity** `gemini-*-carbon` | 最上位重推論(`$4/$20`、1M文脈、遅い: T3委譲で約7〜10分･単体`agy`で10〜20分) | リポジトリ横断の設計整合性検証、暗黙前提の洗い出し、長期･多段推論 | 思考トークンと待機時間が突出して大きい。通常スライスの同期ゲートに置かず、T3 Codeの`thought_level`は上限の`"high"`まで(`"xhigh"`非対応)で使う |
-| **Antigravity** `gemini-*-neon` | 実装主力バランス(`$3/$15`、1M文脈、高速) | 単一逐次の機能実装･リファクタ、複数ファイル改修、画像･PDF等のマルチモーダル処理 | 自身の変更に対する自己チェックが甘くなりやすいため、単独完了にせず異ファミリー(`claude-fable-*`+`gpt-*-astra`)の読取専用監査で締める |
+| **Antigravity** `gemini-*-carbon` | 最上位重推論(`$4/$20`、1M文脈、遅い: T3委譲で約7〜10分･単体`agy`で10〜20分) | リポジトリ横断の設計整合性検証、暗黙前提の洗い出し、長期･多段推論 | T3 Codeのレビューでは`thought_level: "high"`を指定する(`"xhigh"`非対応) |
+| **Antigravity** `gemini-*-neon` | 実装主力バランス(`$3/$15`、1M文脈、高速) | 単一逐次の機能実装･リファクタ、複数ファイル改修、画像･PDF等のマルチモーダル処理 | 自身の変更を見落としやすいため、レビューは上の決定表に従って他のモデルに委譲する |
 | **Antigravity** `gemini-*-hydrogen` | 軽量･低遅延主力(`$1.50/$7.50`、1M文脈、最速帯) | 高速コード探索、一次資料の下読み、UI試作、軽量マルチステップ作業 | 複数層に跨る不変条件や認可･並行性境界の深い監査には浅いため、設計･監査は上位系統へ上げる |
 | **Antigravity** `gemini-pro-orchestrator*` | 親会話用の計画+実行自動切替(`Carbon`/`Argon`計画+高速系統実行) | 人間が対話する親スレッドでの探索→計画→実装の一貫実行 | 内部で計画と実行を二段制御するため、役割を固定したい`delegate_task`の単発子タスクには指定せず、`neon`/`carbon`/`hydrogen`を直接選ぶ |
 | **Claude** `claude-fable-*` | 最難関･深推論(`$8/$40`、最大1M文脈、T3監査1回約2分) | 難バグ原因特定、性能ボトルネック改善、仕様の抜け･UX不整合･権限/隔離穴の批判的監査(`Opus`が見逃した欠陥の捕捉実績あり) | 単価が`Opus`の2倍で週枠の消費が重い。日常の実装や小修正には使わず、難所と独立監査に絞る |
