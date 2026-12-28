@@ -10,14 +10,14 @@ T3 CodeのMCPツール(`orchestrator_capabilities`･`delegate_task`)が使え�
 
 | 環境パターン | 判定条件 | 親オーケストレーター | 実装担当(Track B) | 独立レビュー･上流批判 |
 |---|---|---|---|---|
-| **個人T3 Code(Antigravity有効)** | `antigravity`が有効 | Antigravity(最新`gemini-*-neon`, `thought_level: "high"`) | 親(最新`gemini-*-neon`)が単一逐次で実装。重要ロジック･難所(`arena`相当)のみ`isolation: "worktree"`で最新`gpt-*-sol`(`reasoningEffort: "high"`)や最新`claude-opus-*`と並列実装して1案採択･強み移植 | 通常スライスと大きい区切りのレビュー、設計批判、高リスク監査は、最新`claude-fable-*` + 最新`gpt-*-astra`(`reasoningEffort: "high"`) + 最新`gemini-*-carbon`(`thought_level: "high"`)の3者並列で1巡する。Neonはレビュアーに使わない |
+| **個人T3 Code(Antigravity有効)** | `antigravity`が有効 | Antigravity(最新`gemini-*-neon`, `thought_level: "high"`) | 親(最新`gemini-*-neon`)が単一逐次で実装。重要ロジック･難所(`arena`相当)のみ`isolation: "worktree"`で最新`gpt-*-sol`(`reasoningEffort: "high"`)や最新`claude-opus-*`と並列実装して1案採択･強み移植 | 通常スライスと大きい区切りのレビュー、設計批判、高リスク監査は、最新`claude-fable-*`(`effort: "high"`) + 最新`gpt-*-astra`(`reasoningEffort: "high"`) + 最新`gemini-*-carbon`(`thought_level: "high"`)の3者並列で1巡する。Neonはレビュアーに使わない |
 | **業務T3 Code(Antigravity無効)** | `antigravity`が無効または不在 | Claude(最新`claude-opus-*`または最新`claude-fable-*`) | 親が単一逐次で実装(重要ロジックの並列比較や非共有スライス並列のみ`delegate_task`+`isolation: "worktree"`) | `delegate_task`(`role: "review"`)でClaude(最新`claude-fable-*`/`claude-opus-*`)と、有効ならCodex(最新`gpt-*-astra`)。Antigravityは起動しない |
 | **単体CLI(非T3 Code)** | `orchestrator_capabilities`が無い | 起動元のエージェント本体 | 単一逐次実装(またはネイティブの実装サブエージェント) | ネイティブのサブエージェントと利用可能なCLI(`codex review`等) |
 
 ## 2. 委譲時のルール
 
 - **通常実装は単一逐次、並列はworktreeに限定**: 通常のスライスは親がクリーンな作業ツリー(無関係な未コミット変更があれば別worktree)上で`jigu gate`を回しながら単一逐次で実装する。契約を共有する並列書き込みは避け、`isolation: "worktree"`による並列実装は｢完全に独立した非共有スライス｣か｢壊すと痛い中核ロジック･難所のBest-of-N比較(`arena`)｣に限定する。
-- **個人T3 Codeでは3者のレビュー結果を揃える。** 親のモデルにかかわらず、`references/models.md`の決定表に従って3者に同時に委譲する。Carbonは約7〜10分かかるため、FableとAstraが先に完了してもCarbonの結果を待って指摘をまとめる。
+- **個人T3 Codeでは通常レビューも3者並列を基本とする。** 親のモデルにかかわらず、上表の3者のうち利用可能な全員に同時に委譲する。Carbonを含め、委譲した全員の完了通知を待って指摘をまとめる。利用できなかったモデルやレビューに失敗したモデルは、理由とともに完了ブリーフに記す。結果が1件もない場合や、Neonの実装でFableとAstraの両方の結果が欠けた場合は、レビュー未完了として報告する。
 - **UI変更は実画面の見た目を確認する**: DOMテストと静的レビューだけでははみ出し･幅崩壊･無装飾ボタンを見落とす。UIやCSSを変更したスライスは、実画面のスクリーンショット目視とレイアウト自動検査を完了条件に含める。はみ出しの自動検査は`overflow: hidden`な親の`scrollWidth <= clientWidth`だけに頼らず、対象要素と可視コンテナの`boundingBox`包含で判定し、新規UIやモバイル対象の変更ではモバイル幅を含む実画面スクリーンショット目視を併用する。
 - **読取専用レビュー･上流批判は毎回新規`delegate_task`**: 既存の子スレッドへ`t3_thread_send`せず、白紙コンテキストの`delegate_task`(`role: "review"`)を起こす。実装レビューには`SKILL.md`の｢白紙読取専用レビュー｣で指定した入力のみを渡し、親の仮説や議論ログを渡さない。`isolation: "worktree"`を使うときは未コミット変更がコピーされないため、必ずコミット後に委譲する。全スライスのレビューで、`SKILL.md`の｢1. 自律実行｣の3(白紙読取専用レビュー)で定める3点(`Must`/`Should`欠陥･コード側の独自判断･リファクタ候補)を同時出力させて完了ブリーフ(`references/report.md`)の素材にする(レビュアー自身は編集せず、追加エージェントも増やさない)。
 - **並列`delegate_task`の完了待機**: T3 Codeの`delegate_task`はT3ホスト側で継続し、Antigravity ACPのターン再起動通知(`subagents and background tasks have been stopped`)では停止しない。複数並列で委譲したうち一部が先に完了してスレッドが再開したときは、残りの実行中タスクに`task_status`ポーリングや再委譲を行わず、そのままターンを終えて残りの完了通知を待つ。
