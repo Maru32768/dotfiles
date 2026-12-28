@@ -27,6 +27,15 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
 grep -vE '^(#|$)' "$apt_list" | xargs apt-get install -y -q --no-install-recommends
 
+# gcloudはmiseではvfoxのプラグインでしか入らず、Ubuntuのaptにも無いので、Googleのaptリポジトリから入れる。
+# 隔離するプロファイルには資格情報を置かないので、mainにだけ入れる
+if [ "$profile" = main ]; then
+  curl -fsSL https://packages.cloud.google.com/apt/doc/apt-key.gpg | gpg --dearmor >/usr/share/keyrings/cloud.google.gpg
+  echo 'deb [signed-by=/usr/share/keyrings/cloud.google.gpg] https://packages.cloud.google.com/apt cloud-sdk main' >/etc/apt/sources.list.d/google-cloud-sdk.list
+  apt-get update -q
+  apt-get install -y -q --no-install-recommends google-cloud-cli
+fi
+
 [ "$host" = desktop ] && exit 0
 
 # 隔離するプロファイル。agent と research は同じ隔離の上に立ち、管理設定と起動スクリプトが違う (docs/research.md)。

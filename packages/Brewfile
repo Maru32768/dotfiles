@@ -2,5 +2,7 @@
 brew "gnupg"
 brew "pinentry-mac"
 brew "tmux"
+# miseではvfoxのプラグインでしか入らない
+cask "gcloud-cli"
 # macOS の vim には python3 が無い。Linux の vim-nox に合わせる
 brew "vim"
