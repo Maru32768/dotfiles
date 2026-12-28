@@ -70,6 +70,7 @@ foreach ($tool in 'git', 'gpg', 'mise', 'winget', 'pwsh') {
 }
 Check 'Git Bash' { Test-Path $GitBash }
 Check 'aws (winget)' { Get-Command aws -ErrorAction Stop }
+Check 'gcloud (winget)' { Get-Command gcloud -ErrorAction Stop }
 
 $lockPath = Join-Path $HOME '.config\mise\mise.lock'
 $locked = @{}

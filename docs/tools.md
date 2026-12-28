@@ -110,6 +110,8 @@ sudo ufw allow from <LANのサブネット> to any port 8077 proto tcp
 
 `aws-cli` は mise では Windows に入らないので、`config.toml` で Linux と macOS に限定し、Windows では `winget` で入れる。
 
+Google Cloudの`gcloud`はWindowsでだけ使い、`winget`の`Google.CloudSDK`で入れる。認証(`gcloud auth login`と`gcloud auth application-default login`)はブラウザで本人が行う。
+
 ## 自作のコマンド
 
 chezmoiが`~/.local/bin`に置く。agentの環境には置かない。

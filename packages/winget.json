@@ -17,6 +17,7 @@
         { "PackageIdentifier": "JetBrains.IntelliJIDEA.Ultimate" },
         { "PackageIdentifier": "Docker.DockerDesktop" },
         { "PackageIdentifier": "Amazon.AWSCLI" },
+        { "PackageIdentifier": "Google.CloudSDK" },
         { "PackageIdentifier": "Anthropic.Claude" },
         { "PackageIdentifier": "T3Tools.T3Code" },
         { "PackageIdentifier": "AgileBits.1Password" },
