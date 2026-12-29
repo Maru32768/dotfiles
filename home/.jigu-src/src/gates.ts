@@ -352,14 +352,14 @@ export function runShellOrExec(
   const expanded = cmd.map((part) => part.replaceAll("{artifacts_dir}", artDir).replaceAll("{base_sha}", baseSha));
   const opts = { cwd, encoding: "utf8" as const, timeout: gateTimeoutMs(), maxBuffer: 64 * 1024 * 1024 };
   const t0 = Date.now();
+  const viaShell = expanded.length === 1;
   let first = expanded[0] ?? "";
-  if (process.platform === "win32") first = winGradleWrapper(first, cwd, expanded.length === 1);
-  let res =
-    expanded.length === 1
-      ? spawnSync(first, { ...opts, shell: true })
-      : spawnSync(first, expanded.slice(1), { ...opts, shell: false });
+  if (process.platform === "win32") first = winGradleWrapper(first, cwd, viaShell);
+  let res = viaShell
+    ? spawnSync(first, { ...opts, shell: true })
+    : spawnSync(first, expanded.slice(1), { ...opts, shell: false });
   let errCode = (res.error as NodeJS.ErrnoException | undefined)?.code ?? null;
-  if (expanded.length > 1 && shouldRetryViaWinShell(first, cwd, errCode)) {
+  if (!viaShell && shouldRetryViaWinShell(first, cwd, errCode)) {
     const line = [first, ...expanded.slice(1)].map(winQuoteArg).join(" ");
     res = spawnSync(line, { ...opts, shell: true });
     errCode = (res.error as NodeJS.ErrnoException | undefined)?.code ?? null;
