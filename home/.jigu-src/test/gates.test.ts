@@ -11,6 +11,7 @@ import {
   loadBaseRepoConfig,
   loadRepoConfig,
   matchesAny,
+  parseCmdArg,
   resolveGates,
   runShellOrExec,
 } from "../src/gates.ts";
@@ -309,6 +310,45 @@ test("U-8: runShellOrExec invokes Windows .cmd shims and expands placeholders", 
     const files = readdirSync(artDir);
     assert.ok(files.includes("out.txt"));
     assert.match(readFileSync(join(artDir, "out.txt"), "utf8"), /abc12345/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});
+
+test("--cmd and argv select the same platform Gradle wrapper and preserve shell arguments and operators", () => {
+  const dir = mkdtempSync(join(tmpdir(), "jigu-gradle-"));
+  try {
+    const sub = join(dir, "sub project");
+    mkdirSync(sub);
+    for (const root of [dir, sub]) {
+      writeFileSync(join(root, "gradlew.bat"), "@echo off\r\necho bat [%~1][%~2][%~3]\r\n");
+      writeFileSync(join(root, "gradlew"), `#!/bin/sh\nprintf 'sh [%s][%s][%s]\\n' "$@"\n`, { mode: 0o755 });
+    }
+
+    const args = ["build", "two words", "./gradlew"];
+    const direct = runShellOrExec(["./gradlew", ...args], dir, dir, "");
+    assert.equal(direct.rc, 0, direct.stderr);
+    const platform = process.platform === "win32" ? "bat" : "sh";
+    assert.equal(direct.stdout.trim(), `${platform} [build][two words][./gradlew]`);
+
+    const paths = ["./gradlew", '"./sub project/gradlew"'];
+    if (process.platform === "win32") paths.push(".\\gradlew.bat");
+    for (const path of paths) {
+      const gate = parseCmdArg(`ci=${path} build "two words" ./gradlew && echo done`);
+      const result = runShellOrExec(gate.cmd, dir, dir, "");
+      assert.equal(result.rc, 0, result.stderr);
+      assert.deepEqual(result.stdout.trim().split(/\r?\n/), [direct.stdout.trim(), "done"]);
+    }
+    const literal = runShellOrExec(["echo ./gradlew"], dir, dir, "");
+    assert.equal(literal.stdout.trim(), "./gradlew");
+
+    if (process.platform === "win32") {
+      mkdirSync(join(dir, "other"));
+      writeFileSync(join(dir, "other", "gradlew.cmd"), "@exit /b 37\r\n");
+      const fallback = runShellOrExec([".\\other\\gradlew && echo done"], dir, dir, "");
+      assert.equal(fallback.rc, 37, fallback.stderr);
+      assert.equal(fallback.stdout, "");
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }

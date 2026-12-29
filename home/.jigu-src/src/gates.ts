@@ -322,6 +322,17 @@ function winQuoteArg(arg: string): string {
   return `"${arg.replace(/"/g, '""')}"`;
 }
 
+function winGradleWrapper(command: string, cwd: string, shell: boolean): string {
+  // シェルに渡す文字列を引数に分解すると、引用符やリダイレクトの意味が変わる。
+  const token = shell ? /^[ \t]*("[^"\r\n]+"|[^\s"&|<>^()]+)(?=$|[\s&|<>])/.exec(command)?.[1] : command;
+  if (!token) return command;
+  const path = shell && token.startsWith('"') ? token.slice(1, -1) : token;
+  if (!/(?:^|[\\/])gradlew$/i.test(path)) return command;
+  const bat = `${path}.bat`;
+  if (!existsSync(resolve(cwd, bat))) return command;
+  return command.replace(path, () => bat.replaceAll("/", "\\"));
+}
+
 function shouldRetryViaWinShell(first: string, cwd: string, errCode: string | null): boolean {
   if (process.platform !== "win32") return false;
   if (errCode !== "ENOENT" && errCode !== "EINVAL") return false;
@@ -342,12 +353,7 @@ export function runShellOrExec(
   const opts = { cwd, encoding: "utf8" as const, timeout: gateTimeoutMs(), maxBuffer: 64 * 1024 * 1024 };
   const t0 = Date.now();
   let first = expanded[0] ?? "";
-  if (process.platform === "win32" && expanded.length > 1 && /(?:^|[\\/])gradlew$/i.test(first)) {
-    const bat = `${first}.bat`;
-    if (existsSync(resolve(cwd, bat))) {
-      first = bat.replace(/\//g, "\\");
-    }
-  }
+  if (process.platform === "win32") first = winGradleWrapper(first, cwd, expanded.length === 1);
   let res =
     expanded.length === 1
       ? spawnSync(first, { ...opts, shell: true })

@@ -137,6 +137,7 @@ flowchart LR
 
 - `name`: 予約名`integrity`は使用不可。`default_gates`･`path_addons`･`--cmd`を通して重複不可(`exit 2`)。
 - `cmd`: 配列で指定。要素2つ以上なら直接実行(`shell: false`)、1つならシェル経由(`shell: true`)。`{artifacts_dir}`はworktree外、`{base_sha}`は解決済み起点へ展開される。既定タイムアウトは10分(`JIGU_GATE_TIMEOUT_MS`で上書き可)、出力バッファ上限64 MiB。
+- Windowsでも`jigu gate --cmd 'build=./gradlew build'`と書ける。`--cmd`と設定の`cmd`は、先頭の実行ファイルが`gradlew`で同じ場所に`gradlew.bat`があれば、そちらを使う。シェル経由では引数や`&&`以降のコマンドをそのまま渡す。
 - `envBlockedExitCodes`: 環境障害(`ENV_BLOCKED`)とみなす終了コードをゲート単位で追加できる(任意)。
 - 未知のキーや空配列は`zod`の厳格検証で即エラー(`exit 2`)。
 
